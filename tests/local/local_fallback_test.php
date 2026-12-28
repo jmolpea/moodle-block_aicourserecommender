@@ -1,0 +1,357 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace block_aicourserecommender\local;
+
+use block_aicourserecommender\external\get_more;
+use block_aicourserecommender\external\get_recommendations;
+use block_aicourserecommender\external\submit_feedback;
+use block_aicourserecommender\privacy\provider;
+use block_aicourserecommender\task\notify_new_courses;
+use block_aicourserecommender\tests\fake_ai_client;
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\writer;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/blocks/aicourserecommender/tests/fixtures/fake_ai_client.php');
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\block_aicourserecommender\local\ranking_manager::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\block_aicourserecommender\external\get_recommendations::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\block_aicourserecommender\task\notify_new_courses::class)]
+/**
+ * Tests of the optional list without AI, shown while the AI cannot make the recommendations.
+ *
+ * @package    block_aicourserecommender
+ * @category   test
+ * @copyright  2026 Pluginia <https://pluginia.es>
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \block_aicourserecommender\local\ranking_manager
+ * @covers     \block_aicourserecommender\external\get_recommendations
+ * @covers     \block_aicourserecommender\task\notify_new_courses
+ */
+final class local_fallback_test extends \advanced_testcase {
+    /** @var string Plugin component. */
+    protected const COMPONENT = 'block_aicourserecommender';
+
+    /** @var fake_ai_client Fake AI. */
+    protected fake_ai_client $ai;
+
+    /** @var \block_aicourserecommender_generator Plugin generator. */
+    protected $plugingenerator;
+
+    /** @var \stdClass Learner. */
+    protected \stdClass $user;
+
+    /** @var \stdClass[] Candidate courses by key: both (two shared words), one (one shared word) and none. */
+    protected array $courses;
+
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $this->ai = new fake_ai_client();
+        \core\di::set(ai_client::class, $this->ai);
+        $this->plugingenerator = $this->getDataGenerator()->get_plugin_generator(self::COMPONENT);
+        $this->user = $this->getDataGenerator()->create_user(['lastaccess' => time()]);
+        $this->setUser($this->user);
+        $this->plugingenerator->create_answers((int) $this->user->id, [
+            1 => 'Nurse in a public hospital',
+            2 => 'I want to lead a team',
+            3 => 'Leadership and communication',
+            4 => '3 hours per week',
+        ]);
+        $this->courses = [
+            'one' => $this->plugingenerator->create_candidate_course(['fullname' => 'Communication skills',
+                'summary' => 'Speak in public with confidence.']),
+            'none' => $this->plugingenerator->create_candidate_course(['fullname' => 'Spreadsheets for accounting',
+                'summary' => 'Formulas and charts.']),
+            'both' => $this->plugingenerator->create_candidate_course(['fullname' => 'Leadership for nurses',
+                'summary' => 'How to lead a hospital team.']),
+        ];
+    }
+
+    /**
+     * Fills the daily limit of the learner, so that no AI request can be made.
+     *
+     * @return void
+     */
+    protected function reach_the_daily_limit(): void {
+        global $DB;
+        set_config('dailylimit', 1, self::COMPONENT);
+        $DB->insert_record(ai_client::LOG_TABLE, ['userid' => $this->user->id, 'calltype' => ai_client::CALL_RANKING,
+            'success' => 1, 'timecreated' => time()]);
+    }
+
+    /**
+     * Ids of the course cards of a result, in order.
+     *
+     * @param array $result Result of get_recommendations().
+     * @return int[]
+     */
+    protected function ids(array $result): array {
+        return array_map(static fn(array $card): int => (int) $card['id'], $result['courses']);
+    }
+
+    /**
+     * With the setting off (factory value) nothing changes: the three causes are an error and nothing is stored.
+     */
+    public function test_off_by_default_nothing_changes(): void {
+        global $DB;
+        $this->assertSame(0, config::get_int('localfallback'));
+        $manager = new ranking_manager();
+
+        $this->ai->responses = [false];
+        $result = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_AIFAILED, $result['errorcode']);
+        $this->assertSame(get_string('erroraifailed', self::COMPONENT), $result['error']);
+
+        $this->ai->available = false;
+        $result = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::ERROR_NOAI, $result['errorcode']);
+        $this->assertSame(get_string('errornoai', self::COMPONENT), $result['error']);
+
+        $this->ai->available = true;
+        set_config('dailylimit', 1, self::COMPONENT);
+        $result = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::ERROR_LIMIT, $result['errorcode']);
+        $this->assertSame(get_string('errorlimitnoranking', self::COMPONENT), $result['error']);
+        $this->assertSame([], $result['courses']);
+        $this->assertSame('', $result['source']);
+        $this->assertSame(0, $DB->count_records(ranking_manager::TABLE));
+    }
+
+    /**
+     * With the setting off and no provider, a learner who had a ranking still gets the error, as before.
+     */
+    public function test_off_no_provider_is_an_error_also_with_a_previous_ranking(): void {
+        $manager = new ranking_manager();
+        $this->assertSame(ranking_manager::STATUS_OK, $manager->get_recommendations((int) $this->user->id)['status']);
+        $this->ai->available = false;
+        $result = $manager->get_recommendations((int) $this->user->id, true);
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_NOAI, $result['errorcode']);
+    }
+
+    /**
+     * Daily limit reached and no previous list: courses that share words with the answers, more shared words first,
+     * with a notice and a reason that say the AI did not make the list. No AI request is made.
+     */
+    public function test_limit_without_previous_list_shows_the_word_match(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+
+        $result = get_recommendations::clean_returnvalue(
+            get_recommendations::execute_returns(),
+            get_recommendations::execute()
+        );
+
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
+        $this->assertSame(get_string('localnotice_limit', self::COMPONENT), $result['notice']);
+        $this->assertSame('', $result['errorcode']);
+        $this->assertSame([(int) $this->courses['both']->id, (int) $this->courses['one']->id], $this->ids($result));
+        $this->assertSame([], $result['paths']);
+        $this->assertSame([], $this->ai->prompts, 'No AI request.');
+        $this->assertSame(1, $DB->count_records(ai_client::LOG_TABLE), 'Only the request that filled the limit.');
+
+        // The reason of each course names the shared words, as the learner wrote them, and says "not the AI".
+        $reason = $result['courses'][0]['reason'];
+        $this->assertSame(get_string('localreason', self::COMPONENT, 'Nurse, hospital, lead, team, Leadership'), $reason);
+        $this->assertStringContainsString('Not chosen by the AI', $reason);
+        $this->assertSame(get_string('localreason', self::COMPONENT, 'public, communication'), $result['courses'][1]['reason']);
+
+        $stored = ranking_manager::get_stored((int) $this->user->id);
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $stored->source);
+        $this->assertEquals(0, $stored->timeexpires);
+        $this->assertTrue(ranking_manager::is_local($stored));
+    }
+
+    /**
+     * The same list when the AI fails or no provider is available, with the notice of that cause.
+     */
+    public function test_ai_failure_and_no_provider_show_the_word_match(): void {
+        set_config('localfallback', 1, self::COMPONENT);
+        $manager = new ranking_manager();
+
+        $this->ai->responses = [false];
+        $result = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
+        $this->assertSame(get_string('localnotice_failed', self::COMPONENT), $result['notice']);
+        $this->assertCount(1, $this->ai->prompts, 'The AI was asked first.');
+        $this->assertCount(2, $result['courses']);
+
+        $this->ai->available = false;
+        $result = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
+        $this->assertSame(get_string('localnotice_failed', self::COMPONENT), $result['notice']);
+        $this->assertCount(1, $this->ai->prompts);
+    }
+
+    /**
+     * A previous ranking of the AI is always preferred, with the notice of the previous version.
+     */
+    public function test_a_previous_ranking_of_the_ai_is_shown_instead(): void {
+        set_config('localfallback', 1, self::COMPONENT);
+        $manager = new ranking_manager();
+        $first = $manager->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::SOURCE_AI, $first['source']);
+        $this->assertCount(3, $first['courses']);
+
+        $this->ai->responses = [false];
+        $result = $manager->get_recommendations((int) $this->user->id, true);
+        $this->assertSame(ranking_manager::SOURCE_AI, $result['source']);
+        $this->assertSame(get_string('updatefailed', self::COMPONENT), $result['notice']);
+        $this->assertCount(3, $result['courses']);
+
+        // With the setting on, the same when no provider is available.
+        $this->ai->available = false;
+        $result = $manager->get_recommendations((int) $this->user->id, true);
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(ranking_manager::SOURCE_AI, $result['source']);
+        $this->assertSame(get_string('updatefailed', self::COMPONENT), $result['notice']);
+        $this->assertSame(ranking_manager::SOURCE_AI, ranking_manager::get_stored((int) $this->user->id)->source);
+    }
+
+    /**
+     * When no course shares a word with the answers there is nothing honest to show: the error stays.
+     */
+    public function test_no_shared_word_keeps_the_error(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->plugingenerator->create_answers((int) $this->user->id, [1 => 'Astronomy and the telescopes']);
+        $this->reach_the_daily_limit();
+
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_LIMIT, $result['errorcode']);
+        $this->assertSame(0, $DB->count_records(ranking_manager::TABLE));
+    }
+
+    /**
+     * The list is made again with the current answers and ratings, and the AI replaces it as soon as it answers.
+     */
+    public function test_the_list_follows_the_answers_and_is_replaced_by_the_ai(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+        $manager = new ranking_manager();
+        $userid = (int) $this->user->id;
+        $this->assertSame([(int) $this->courses['both']->id, (int) $this->courses['one']->id], $this->ids(
+            $manager->get_recommendations($userid)
+        ));
+
+        // A course rated as not useful leaves the list, like in any ranking.
+        submit_feedback::execute('course', (int) $this->courses['both']->id, -1, 'Not for me');
+        $this->assertSame([(int) $this->courses['one']->id], $this->ids($manager->get_recommendations($userid)));
+
+        // New answers: the stored list is not shown as "previous recommendations", it is made again.
+        answers_manager::save_answers($userid, [1 => 'Accounting with spreadsheets']);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame([(int) $this->courses['none']->id], $this->ids($result));
+        $this->assertSame(get_string('localnotice_limit', self::COMPONENT), $result['notice']);
+        $this->assertSame(1, $DB->count_records(ranking_manager::TABLE));
+
+        // The next day the limit allows a request: the AI ranks and the list without AI is gone.
+        $DB->delete_records(ai_client::LOG_TABLE);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame(ranking_manager::SOURCE_AI, $result['source']);
+        $this->assertSame('', $result['notice']);
+        $this->assertCount(1, $this->ai->prompts);
+        $stored = ranking_manager::get_stored($userid);
+        $this->assertSame(ranking_manager::SOURCE_AI, $stored->source);
+        $this->assertGreaterThan(time(), (int) $stored->timeexpires);
+    }
+
+    /**
+     * The courses of the list can be paged and rated like any recommendation, and the list is cut to "Courses in the
+     * ranking".
+     */
+    public function test_paging_rating_and_size(): void {
+        set_config('localfallback', 1, self::COMPONENT);
+        set_config('maxresults', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertSame([(int) $this->courses['both']->id], $this->ids($result));
+        $this->assertTrue($result['hasmorecourses']);
+        $more = get_more::execute('course', 1);
+        $this->assertSame((int) $this->courses['one']->id, (int) $more['courses'][0]['id']);
+        $this->assertFalse($more['hasmore']);
+        $this->assertTrue(submit_feedback::execute('course', (int) $this->courses['one']->id, 1, '')['success']);
+
+        set_config('maxranked', 1, self::COMPONENT);
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertSame([(int) $this->courses['both']->id], $this->ids($result));
+        $this->assertFalse($result['hasmorecourses']);
+    }
+
+    /**
+     * A stored list without AI is not shown when the setting is switched off again, and the daily task neither
+     * selects that learner nor adds new courses to that list.
+     */
+    public function test_stored_list_is_ignored_when_off_and_by_the_daily_task(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+        $manager = new ranking_manager();
+        $userid = (int) $this->user->id;
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $manager->get_recommendations($userid)['source']);
+
+        $DB->set_field(ranking_manager::TABLE, 'timemodified', time() - DAYSECS, ['userid' => $userid]);
+        $this->assertSame([], (new notify_new_courses())->get_users());
+        $new = $this->plugingenerator->create_candidate_course(['fullname' => 'Team leadership']);
+        $this->assertSame([], $manager->rank_new_courses($userid, [(int) $new->id]));
+        $this->assertSame([], $this->ai->prompts);
+
+        set_config('localfallback', 0, self::COMPONENT);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_LIMIT, $result['errorcode']);
+        $this->assertSame([], $result['courses']);
+    }
+
+    /**
+     * The data export says who made the stored list.
+     */
+    public function test_export_says_who_made_the_list(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+        $userid = (int) $this->user->id;
+        (new ranking_manager())->get_recommendations($userid);
+        $context = \context_user::instance($userid);
+        $subcontext = [get_string('pluginname', self::COMPONENT), get_string('privacy:ranking', self::COMPONENT)];
+
+        provider::export_user_data(new approved_contextlist($this->user, self::COMPONENT, [$context->id]));
+        $this->assertSame(
+            get_string('privacy:source_local', self::COMPONENT),
+            writer::with_context($context)->get_data($subcontext)->source
+        );
+
+        writer::reset();
+        $DB->delete_records(ai_client::LOG_TABLE);
+        (new ranking_manager())->get_recommendations($userid);
+        provider::export_user_data(new approved_contextlist($this->user, self::COMPONENT, [$context->id]));
+        $this->assertSame(
+            get_string('privacy:source_ai', self::COMPONENT),
+            writer::with_context($context)->get_data($subcontext)->source
+        );
+    }
+}

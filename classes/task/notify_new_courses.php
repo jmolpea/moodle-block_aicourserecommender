@@ -74,7 +74,9 @@ class notify_new_courses extends \core\task\scheduled_task {
     }
 
     /**
-     * Learners with saved answers, a stored ranking and recent activity, least recently checked first.
+     * Learners with saved answers, a stored ranking of the AI and recent activity, least recently checked first.
+     *
+     * A list made without AI is left alone: the AI ranks everything again on the next visit of the learner.
      *
      * @return \stdClass[]
      */
@@ -88,11 +90,13 @@ class notify_new_courses extends \core\task\scheduled_task {
                  WHERE u.deleted = 0 AND u.suspended = 0
                    AND u.lastaccess >= :activesince
                    AND r.timemodified < :checkedbefore
+                   AND r.source = :source
                    AND a.answers IS NOT NULL
               ORDER BY r.timemodified ASC, r.id ASC";
         return $DB->get_records_sql($sql, [
             'activesince' => $now - config::get_int('notifyactivedays') * DAYSECS,
             'checkedbefore' => $now - 12 * HOURSECS,
+            'source' => ranking_manager::SOURCE_AI,
         ], 0, max(1, config::get_int('notifymaxusers')));
     }
 

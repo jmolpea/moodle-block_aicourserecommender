@@ -53,6 +53,11 @@ class ranking_manager {
     /** @var string Error code: another ranking of the same learner is being prepared. */
     public const ERROR_BUSY = 'busy';
 
+    /** @var string Source of a stored list: the AI ranked it. */
+    public const SOURCE_AI = 'ai';
+    /** @var string Source of a stored list: word match without AI, shown while the AI cannot make one. */
+    public const SOURCE_LOCAL = 'local';
+
     /** @var candidate_finder Candidate finder. */
     protected candidate_finder $finder;
 
@@ -96,11 +101,24 @@ class ranking_manager {
     }
 
     /**
+     * Whether a stored list was made without AI (setting "List without AI when the AI is not available").
+     *
+     * Such a list is never a ranking of the AI: it is not reused as a valid ranking, it is not shown as "your
+     * previous recommendations" and the daily task does not add new courses to it.
+     *
+     * @param \stdClass|null $stored Stored ranking record.
+     * @return bool
+     */
+    public static function is_local(?\stdClass $stored): bool {
+        return $stored !== null && ($stored->source ?? self::SOURCE_AI) === self::SOURCE_LOCAL;
+    }
+
+    /**
      * First page of recommendations for a user. Calls the AI only when the stored ranking cannot be reused.
      *
      * @param int $userid User id.
      * @param bool $forcerefresh Ignore the stored ranking (still subject to the daily limit).
-     * @return array Result with status, notice, error, errorcode, courses, paths, hasmorecourses, hasmorepaths.
+     * @return array Result with status, notice, error, errorcode, source, courses, paths, hasmorecourses, hasmorepaths.
      */
     public function get_recommendations(int $userid, bool $forcerefresh = false): array {
         $result = [
@@ -108,6 +126,7 @@ class ranking_manager {
             'notice' => '',
             'error' => '',
             'errorcode' => '',
+            'source' => '',
             'courses' => [],
             'paths' => [],
             'hasmorecourses' => false,
@@ -141,6 +160,7 @@ class ranking_manager {
         if (!$ranking) {
             return $result;
         }
+        $result['source'] = self::is_local($ranking) ? self::SOURCE_LOCAL : self::SOURCE_AI;
 
         $courses = $this->filter_items(
             json_decode((string) $ranking->courses, true) ?: [],
@@ -188,9 +208,14 @@ class ranking_manager {
             return null;
         }
         if (ai_client::count_user_calls_today($userid) >= config::get_int('dailylimit')) {
-            return $this->fallback($stored, true, $result);
+            return $this->fallback($userid, $inputs, $stored, self::ERROR_LIMIT, $result);
         }
         if (!$this->client->is_text_available()) {
+            // With the list without AI switched on, a missing provider is one more way in which the AI is not
+            // available. With it off nothing changes: the error, also for a learner who had a ranking.
+            if (config::get_int('localfallback')) {
+                return $this->fallback($userid, $inputs, $stored, self::ERROR_NOAI, $result);
+            }
             $result['status'] = self::STATUS_ERROR;
             $result['error'] = get_string('errornoai', 'block_aicourserecommender');
             $result['errorcode'] = self::ERROR_NOAI;
@@ -199,29 +224,98 @@ class ranking_manager {
         $ranking = $this->generate($userid, $inputs, ai_client::CALL_RANKING);
         if (!$ranking) {
             // The learner is not left without recommendations: the previous ranking is shown with a notice.
-            return $this->fallback($stored, $this->limitreached, $result);
+            $cause = $this->limitreached ? self::ERROR_LIMIT : self::ERROR_AIFAILED;
+            return $this->fallback($userid, $inputs, $stored, $cause, $result);
         }
         return $ranking;
     }
 
     /**
-     * What to show when a new ranking could not be generated: the previous one with a notice, or an error.
+     * What to show when a new ranking could not be generated.
      *
-     * @param \stdClass|null $stored Previous ranking of the learner, if any.
-     * @param bool $limit Whether the cause is the daily limit of the learner (otherwise the AI failed).
+     * In this order: the previous ranking of the AI with a notice; when there is none and the setting is on, a list
+     * made without AI with a notice that says so; otherwise the error.
+     *
+     * @param int $userid User id.
+     * @param array $inputs Output of {@see build_inputs()}.
+     * @param \stdClass|null $stored Stored ranking of the learner, if any.
+     * @param string $cause ERROR_LIMIT (daily limit of the learner), ERROR_AIFAILED or ERROR_NOAI.
      * @param array $result Result being built; status, notice, error and errorcode are set here.
-     * @return \stdClass|null The previous ranking, or null when there is none.
+     * @return \stdClass|null The ranking to show, or null when there is none.
      */
-    protected function fallback(?\stdClass $stored, bool $limit, array &$result): ?\stdClass {
+    protected function fallback(int $userid, array $inputs, ?\stdClass $stored, string $cause, array &$result): ?\stdClass {
         $component = 'block_aicourserecommender';
-        if ($stored) {
+        $limit = $cause === self::ERROR_LIMIT;
+        // A list made without AI is not "your previous recommendations": it is made again or not shown at all.
+        if ($stored && !self::is_local($stored)) {
             $result['notice'] = get_string($limit ? 'limitreached' : 'updatefailed', $component);
             return $stored;
         }
+        if (config::get_int('localfallback')) {
+            $local = $this->store_local($userid, $inputs, $stored);
+            if ($local) {
+                $result['notice'] = get_string($limit ? 'localnotice_limit' : 'localnotice_failed', $component);
+                return $local;
+            }
+        }
+        $errors = [
+            self::ERROR_LIMIT => 'errorlimitnoranking',
+            self::ERROR_AIFAILED => 'erroraifailed',
+            self::ERROR_NOAI => 'errornoai',
+        ];
         $result['status'] = self::STATUS_ERROR;
-        $result['error'] = get_string($limit ? 'errorlimitnoranking' : 'erroraifailed', $component);
-        $result['errorcode'] = $limit ? self::ERROR_LIMIT : self::ERROR_AIFAILED;
+        $result['error'] = get_string($errors[$cause], $component);
+        $result['errorcode'] = $cause;
         return null;
+    }
+
+    /**
+     * Makes and stores a list without AI: the candidate courses that share words with the answers of the learner,
+     * the ones with more shared words first. No AI request is made.
+     *
+     * The list is stored like a ranking so that it can be paged, rated and used to enrol, marked with its source
+     * and already expired: the next request asks the AI again. Learning paths are not included.
+     *
+     * @param int $userid User id.
+     * @param array $inputs Output of {@see build_inputs()}.
+     * @param \stdClass|null $stored Stored list made without AI that is replaced, if any.
+     * @return \stdClass|null Stored record, or null when no course shares a word with the answers.
+     */
+    protected function store_local(int $userid, array $inputs, ?\stdClass $stored): ?\stdClass {
+        global $DB;
+        $courseids = array_values(array_diff($inputs['candidateids'], $inputs['excludedcourses']));
+        $matches = keyword_ranker::rank($courseids, array_column($inputs['answers'], 'answer'), config::get_int('maxranked'));
+        if (!$matches) {
+            return null;
+        }
+        $items = [];
+        foreach ($matches as $courseid => $words) {
+            $shown = implode(', ', array_slice($words, 0, keyword_ranker::MAX_REASON_WORDS));
+            $items[] = [
+                'id' => $courseid,
+                'score' => 0,
+                'reason' => get_string('localreason', 'block_aicourserecommender', $shown),
+            ];
+        }
+        $now = \core\di::get(\core\clock::class)->time();
+        $record = $stored ?: (object) ['userid' => $userid];
+        $record->source = self::SOURCE_LOCAL;
+        $record->hash = $inputs['hash'];
+        $record->userhash = $inputs['userhash'];
+        $record->lang = $inputs['lang'];
+        $record->courses = json_encode($items, JSON_UNESCAPED_UNICODE);
+        $record->paths = json_encode([]);
+        $record->candidates = json_encode((object) []);
+        $record->pathcandidates = json_encode((object) []);
+        $record->timecreated = $now;
+        $record->timemodified = $now;
+        $record->timeexpires = 0;
+        if (!empty($record->id)) {
+            $DB->update_record(self::TABLE, $record);
+        } else {
+            $record->id = $DB->insert_record(self::TABLE, $record);
+        }
+        return $record;
     }
 
     /**
@@ -382,7 +476,7 @@ class ranking_manager {
      * @return bool
      */
     public function can_reuse(\stdClass $stored, array $inputs, int $now): bool {
-        if ((int) $stored->timeexpires <= $now || $stored->userhash !== $inputs['userhash']) {
+        if (self::is_local($stored) || (int) $stored->timeexpires <= $now || $stored->userhash !== $inputs['userhash']) {
             return false;
         }
         if ($stored->hash === $inputs['hash']) {
@@ -419,6 +513,7 @@ class ranking_manager {
         }
         $now = \core\di::get(\core\clock::class)->time();
         $record = self::get_stored($userid) ?: (object) ['userid' => $userid, 'timecreated' => $now];
+        $record->source = self::SOURCE_AI;
         $record->hash = $inputs['hash'];
         $record->userhash = $inputs['userhash'];
         $record->lang = $inputs['lang'];
@@ -504,7 +599,8 @@ class ranking_manager {
     public function rank_new_courses(int $userid, array $newcourseids, bool $morewaiting = false): array {
         global $DB;
         $stored = self::get_stored($userid);
-        if (!$stored || !$newcourseids || !$this->client->is_text_available()) {
+        // New courses are only added to a ranking of the AI: a list made without AI is replaced on the next visit.
+        if (!$stored || self::is_local($stored) || !$newcourseids || !$this->client->is_text_available()) {
             return [];
         }
         // Never run at the same time as a ranking requested by the learner.

@@ -64,7 +64,8 @@ final class settings_test extends \advanced_testcase {
         }
         sort($stored);
         $expected = ['cachettl', 'categories', 'categoryfilter', 'consenttext', 'dailylimit', 'enrolmethods', 'excludefield',
-            'imagestyleprompt', 'includehiddenfields', 'institutionprompt', 'maxcoursesperprompt', 'maxpathresults', 'maxpaths',
+            'imagestyleprompt', 'includehiddenfields', 'institutionprompt', 'localfallback', 'maxcoursesperprompt',
+            'maxpathresults', 'maxpaths',
             'maxranked', 'maxresults', 'negativedays', 'notifyactivedays', 'notifyenabled', 'notifymaxusers',
             'notifythreshold', 'profilefields', 'questions', 'requireconsent', 'retentiondays', 'showpaths', 'summariesperrun'];
         $this->assertSame($expected, $stored);
@@ -102,6 +103,7 @@ final class settings_test extends \advanced_testcase {
         $this->assertSame('resultsheading', $group('maxresults'));
         $this->assertSame('privacyheading', $group('retentiondays'));
         $this->assertSame('aiheading', $group('dailylimit'));
+        $this->assertSame('aiheading', $group('localfallback'));
         $this->assertSame('promptheading', $group('institutionprompt'));
         $this->assertSame('promptheading', $group('baseprompt'));
         $this->assertSame('profileheading', $group('datasummary'));

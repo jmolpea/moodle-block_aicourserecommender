@@ -51,6 +51,7 @@ class config {
         'includehiddenfields' => 0,
         'summariesperrun' => 50,
         'retentiondays' => 365,
+        'localfallback' => 0,
     ];
 
     /** @var string[] Standard profile fields that can be sent to the AI. */

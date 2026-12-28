@@ -29,6 +29,18 @@
  * @return bool
  */
 function xmldb_block_aicourserecommender_upgrade($oldversion) {
-    // No upgrade steps yet: 2026092700 is the first release.
+    global $DB;
+    $dbman = $DB->get_manager();
+
+    if ($oldversion < 2026122900) {
+        // Who made the stored list of a learner. Every list stored until now was made by the AI.
+        $table = new xmldb_table('block_aicourserecommender_ranking');
+        $field = new xmldb_field('source', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'ai', 'timeexpires');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_block_savepoint(true, 2026122900, 'aicourserecommender');
+    }
+
     return true;
 }

@@ -93,6 +93,14 @@ if ($ADMIN->fulltree) {
         1
     ));
 
+    // Optional and off by default: what a learner without previous recommendations sees while the AI cannot answer.
+    $settings->add(new admin_setting_configcheckbox(
+        'block_aicourserecommender/localfallback',
+        new lang_string('localfallback', $component),
+        new lang_string('localfallback_desc', $component),
+        0
+    ));
+
     $settings->add(new setting_int_range(
         'block_aicourserecommender/maxcoursesperprompt',
         new lang_string('maxcoursesperprompt', $component),

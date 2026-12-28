@@ -17,6 +17,7 @@
 namespace block_aicourserecommender\privacy;
 
 use block_aicourserecommender\local\ai_client;
+use block_aicourserecommender\local\ranking_manager;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
@@ -81,6 +82,7 @@ class provider implements
             'timecreated' => 'privacy:metadata:ranking:timecreated',
             'timemodified' => 'privacy:metadata:ranking:timemodified',
             'timeexpires' => 'privacy:metadata:ranking:timeexpires',
+            'source' => 'privacy:metadata:ranking:source',
         ], 'privacy:metadata:ranking');
         $collection->add_database_table('block_aicourserecommender_feedback', [
             'userid' => 'privacy:metadata:answers:userid',
@@ -227,6 +229,11 @@ class provider implements
                 $writer->export_data(
                     array_merge($subcontext, [get_string('privacy:ranking', 'block_aicourserecommender')]),
                     (object) [
+                        // Whether the AI made the list or it is the word match shown while the AI is not available.
+                        'source' => get_string(
+                            ranking_manager::is_local($ranking) ? 'privacy:source_local' : 'privacy:source_ai',
+                            'block_aicourserecommender'
+                        ),
                         'lang' => $ranking->lang,
                         'courses' => json_decode((string) $ranking->courses, true),
                         'paths' => json_decode((string) $ranking->paths, true),

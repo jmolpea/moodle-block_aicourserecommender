@@ -80,6 +80,11 @@ class get_recommendations extends external_api {
                 'Cause when status is error: limit (daily limit, do not retry today), noai, aifailed or busy',
                 VALUE_OPTIONAL
             ),
+            'source' => new external_value(
+                PARAM_ALPHA,
+                'Who made the list shown: ai, or local (word match without AI while the AI is not available)',
+                VALUE_OPTIONAL
+            ),
             'courses' => helper::course_cards(),
             'paths' => helper::path_cards(),
             'hasmorecourses' => new external_value(PARAM_BOOL, 'More courses in the stored ranking'),
