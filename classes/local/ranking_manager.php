@@ -211,11 +211,7 @@ class ranking_manager {
             return $this->fallback($userid, $inputs, $stored, self::ERROR_LIMIT, $result);
         }
         if (!$this->client->is_text_available()) {
-            // With the list without AI switched on, a missing provider is one more way in which the AI is not
-            // available. With it off nothing changes: the error, also for a learner who had a ranking.
-            if (config::get_int('localfallback')) {
-                return $this->fallback($userid, $inputs, $stored, self::ERROR_NOAI, $result);
-            }
+            // Without a provider the block is not even shown: this only happens when it disappears meanwhile.
             $result['status'] = self::STATUS_ERROR;
             $result['error'] = get_string('errornoai', 'block_aicourserecommender');
             $result['errorcode'] = self::ERROR_NOAI;
@@ -239,7 +235,7 @@ class ranking_manager {
      * @param int $userid User id.
      * @param array $inputs Output of {@see build_inputs()}.
      * @param \stdClass|null $stored Stored ranking of the learner, if any.
-     * @param string $cause ERROR_LIMIT (daily limit of the learner), ERROR_AIFAILED or ERROR_NOAI.
+     * @param string $cause ERROR_LIMIT (daily limit of the learner) or ERROR_AIFAILED.
      * @param array $result Result being built; status, notice, error and errorcode are set here.
      * @return \stdClass|null The ranking to show, or null when there is none.
      */
@@ -258,13 +254,8 @@ class ranking_manager {
                 return $local;
             }
         }
-        $errors = [
-            self::ERROR_LIMIT => 'errorlimitnoranking',
-            self::ERROR_AIFAILED => 'erroraifailed',
-            self::ERROR_NOAI => 'errornoai',
-        ];
         $result['status'] = self::STATUS_ERROR;
-        $result['error'] = get_string($errors[$cause], $component);
+        $result['error'] = get_string($limit ? 'errorlimitnoranking' : 'erroraifailed', $component);
         $result['errorcode'] = $cause;
         return null;
     }

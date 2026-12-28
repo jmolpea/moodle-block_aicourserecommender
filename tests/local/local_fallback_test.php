@@ -136,18 +136,6 @@ final class local_fallback_test extends \advanced_testcase {
     }
 
     /**
-     * With the setting off and no provider, a learner who had a ranking still gets the error, as before.
-     */
-    public function test_off_no_provider_is_an_error_also_with_a_previous_ranking(): void {
-        $manager = new ranking_manager();
-        $this->assertSame(ranking_manager::STATUS_OK, $manager->get_recommendations((int) $this->user->id)['status']);
-        $this->ai->available = false;
-        $result = $manager->get_recommendations((int) $this->user->id, true);
-        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
-        $this->assertSame(ranking_manager::ERROR_NOAI, $result['errorcode']);
-    }
-
-    /**
      * Daily limit reached and no previous list: courses that share words with the answers, more shared words first,
      * with a notice and a reason that say the AI did not make the list. No AI request is made.
      */
@@ -183,9 +171,10 @@ final class local_fallback_test extends \advanced_testcase {
     }
 
     /**
-     * The same list when the AI fails or no provider is available, with the notice of that cause.
+     * The same list when the AI fails, with the notice of that cause. A site without any AI provider is another
+     * matter: the block is not shown there, and a request made anyway gets the same error as before.
      */
-    public function test_ai_failure_and_no_provider_show_the_word_match(): void {
+    public function test_ai_failure_shows_the_word_match_and_no_provider_stays_an_error(): void {
         set_config('localfallback', 1, self::COMPONENT);
         $manager = new ranking_manager();
 
@@ -199,8 +188,9 @@ final class local_fallback_test extends \advanced_testcase {
 
         $this->ai->available = false;
         $result = $manager->get_recommendations((int) $this->user->id);
-        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
-        $this->assertSame(get_string('localnotice_failed', self::COMPONENT), $result['notice']);
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_NOAI, $result['errorcode']);
+        $this->assertSame([], $result['courses']);
         $this->assertCount(1, $this->ai->prompts);
     }
 
@@ -220,12 +210,6 @@ final class local_fallback_test extends \advanced_testcase {
         $this->assertSame(get_string('updatefailed', self::COMPONENT), $result['notice']);
         $this->assertCount(3, $result['courses']);
 
-        // With the setting on, the same when no provider is available.
-        $this->ai->available = false;
-        $result = $manager->get_recommendations((int) $this->user->id, true);
-        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
-        $this->assertSame(ranking_manager::SOURCE_AI, $result['source']);
-        $this->assertSame(get_string('updatefailed', self::COMPONENT), $result['notice']);
         $this->assertSame(ranking_manager::SOURCE_AI, ranking_manager::get_stored((int) $this->user->id)->source);
     }
 
