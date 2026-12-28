@@ -38,6 +38,7 @@
     * catalogurl - Course catalogue URL
     * requireconsent - Whether consent is required
     * deletekept - What "Delete my answers and recommendations" keeps and for how long
+    * datause - Lines that say which data is sent to the AI (names of profile fields, never their values)
 
     Example context (json):
     {
@@ -64,7 +65,9 @@
         "speechlang": "en",
         "catalogurl": "https://example.com/course/index.php",
         "requireconsent": true,
-        "deletekept": "The technical log of AI requests is kept for 365 days."
+        "deletekept": "The technical log of AI requests is kept for 365 days.",
+        "datause": ["The language you are using on the site.", "From your profile: City/town, Country.",
+            "Your answers to these questions."]
     }
 }}
 <div class="block-aicourserecommender" id="{{uniqid}}" data-region="aicr-root" data-state="{{state}}"
@@ -115,6 +118,12 @@
             </ol>
         </div>
 
+        <p class="aicr-datanote small">
+            <span id="{{uniqid}}-datanote">{{#str}} datanote, block_aicourserecommender {{/str}}</span>
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-action="show-conditions"
+                aria-haspopup="dialog">{{#str}} datanotelink, block_aicourserecommender {{/str}}</button>
+        </p>
+
         <form data-region="questionnaire-form" novalidate>
             {{#questions}}
             <fieldset class="aicr-qcard" data-region="question-card" data-number="{{number}}" {{^isfirst}}hidden{{/isfirst}}>
@@ -127,7 +136,7 @@
                 {{/hashelp}}
                 <textarea class="form-control" id="{{uniqid}}-q{{slot}}" name="q{{slot}}" data-slot="{{slot}}"
                     rows="3" maxlength="{{maxlength}}"
-                    aria-describedby="{{uniqid}}-q{{slot}}-progress {{#hashelp}}{{uniqid}}-q{{slot}}-help {{/hashelp}}{{uniqid}}-q{{slot}}-count">{{answer}}</textarea>
+                    aria-describedby="{{#isfirst}}{{uniqid}}-datanote {{/isfirst}}{{uniqid}}-q{{slot}}-progress {{#hashelp}}{{uniqid}}-q{{slot}}-help {{/hashelp}}{{uniqid}}-q{{slot}}-count">{{answer}}</textarea>
                 <div class="aicr-answer-tools">
                     {{> block_aicourserecommender/mic_button }}
                     <span class="small text-muted aicr-counter" id="{{uniqid}}-q{{slot}}-count" data-region="counter"
@@ -172,6 +181,13 @@
                 </button>
             </div>
             <template data-region="conditions">
+                <h4 class="h6">{{#str}} datause_title, block_aicourserecommender {{/str}}</h4>
+                <ul class="aicr-datause">
+                    {{#datause}}
+                    <li>{{.}}</li>
+                    {{/datause}}
+                </ul>
+                <p class="small">{{#str}} datause_filter, block_aicourserecommender {{/str}}</p>
                 {{#showconsenttext}}
                 <div class="aicr-conditions-notice">{{{consenttext}}}</div>
                 <h4 class="h6 mt-3">{{#str}} aiusagepolicy, core_ai {{/str}}</h4>
@@ -216,7 +232,8 @@
             <button type="button" class="btn btn-link btn-sm p-0" data-action="back-to-results">
                 {{#str}} backtoresults, block_aicourserecommender {{/str}}
             </button>
-            <button type="button" class="btn btn-link btn-sm p-0" data-action="delete-data" data-kept="{{deletekept}}">
+            <button type="button" class="btn btn-link btn-sm p-0 aicr-delete" data-action="delete-data"
+                data-kept="{{deletekept}}">
                 {{#str}} deletemydata, block_aicourserecommender {{/str}}
             </button>
         </div>
@@ -235,7 +252,7 @@
     <div data-region="results" hidden></div>
 
     <div data-region="noresults" hidden>
-        <p>{{#str}} noresults, block_aicourserecommender {{/str}}</p>
+        <p tabindex="-1" data-region="noresults-message">{{#str}} noresults, block_aicourserecommender {{/str}}</p>
         <div class="aicr-buttons">
             <a class="btn btn-secondary" href="{{catalogurl}}">{{#str}} browsecatalog, block_aicourserecommender {{/str}}</a>
             <button type="button" class="btn btn-link" data-action="change-interests">
@@ -245,11 +262,12 @@
     </div>
 
     <div data-region="error" hidden>
-        <div class="alert alert-warning" role="alert" data-region="error-message"></div>
+        <div class="alert alert-warning" tabindex="-1" data-region="error-message"></div>
         <div class="aicr-buttons">
             <button type="button" class="btn btn-secondary" data-action="retry">
                 {{#str}} retry, block_aicourserecommender {{/str}}
             </button>
+            <a class="btn btn-outline-secondary" href="{{catalogurl}}">{{#str}} browsecatalog, block_aicourserecommender {{/str}}</a>
             <button type="button" class="btn btn-link" data-action="change-interests">
                 {{#str}} changeinterests, block_aicourserecommender {{/str}}
             </button>

@@ -88,6 +88,7 @@ class main implements renderable, templatable {
      * @return array
      */
     public function export_for_template(renderer_base $output): array {
+        global $DB;
         $system = \context_system::instance();
         $state = $this->get_state();
         $answers = answers_manager::get_answers($this->userid);
@@ -125,6 +126,25 @@ class main implements renderable, templatable {
             ? get_string('deletemydatakept', 'block_aicourserecommender', max(cleanup::MIN_DAYS, $retention))
             : get_string('deletemydatakeptforever', 'block_aicourserecommender');
 
+        // What is sent to the AI, with the names of the profile fields the site has enabled and never their values.
+        $fields = [];
+        foreach (config::get_profile_fields() as $field) {
+            $fields[] = get_string('profilefield_' . $field, 'block_aicourserecommender');
+        }
+        $custom = config::get_custom_profile_fields();
+        if ($custom) {
+            [$insql, $params] = $DB->get_in_or_equal($custom);
+            foreach ($DB->get_records_select('user_info_field', "shortname $insql", $params, 'sortorder', 'id, name') as $field) {
+                $fields[] = format_string($field->name, true, ['context' => $system]);
+            }
+        }
+        $datause = [get_string('datause_language', 'block_aicourserecommender')];
+        if ($fields) {
+            $datause[] = get_string('datause_profile', 'block_aicourserecommender', implode(', ', $fields));
+        }
+        $datause[] = get_string('datause_answers', 'block_aicourserecommender');
+        $datause[] = get_string('datause_ratings', 'block_aicourserecommender');
+
         return [
             'uniqid' => $this->uniqid,
             'state' => $state,
@@ -143,6 +163,7 @@ class main implements renderable, templatable {
             'catalogurl' => (new \moodle_url('/course/index.php'))->out(false),
             'requireconsent' => $requireconsent,
             'deletekept' => $deletekept,
+            'datause' => $datause,
         ];
     }
 }

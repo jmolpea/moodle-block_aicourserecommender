@@ -52,11 +52,11 @@
     }
 }}
 {{#notice}}
-<div class="alert alert-info small" role="status">{{notice}}</div>
+<div class="alert alert-info small" tabindex="-1" data-region="results-notice">{{notice}}</div>
 {{/notice}}
 {{#hascourses}}
 <section class="aicr-section" aria-labelledby="{{uniqid}}-courses-title" data-region="section-course">
-    <h3 id="{{uniqid}}-courses-title" class="h6 aicr-section-title">{{#str}} coursesforyou, block_aicourserecommender {{/str}}</h3>
+    <h3 id="{{uniqid}}-courses-title" class="h6 aicr-section-title" tabindex="-1">{{#str}} coursesforyou, block_aicourserecommender {{/str}}</h3>
     <ul class="aicr-grid list-unstyled" data-region="list-course">
         {{#courses}}
         <li>{{> block_aicourserecommender/course_card }}</li>
@@ -70,7 +70,7 @@
 {{/hascourses}}
 {{#haspaths}}
 <section class="aicr-section" aria-labelledby="{{uniqid}}-paths-title" data-region="section-path">
-    <h3 id="{{uniqid}}-paths-title" class="h6 aicr-section-title">{{#str}} pathsforyou, block_aicourserecommender {{/str}}</h3>
+    <h3 id="{{uniqid}}-paths-title" class="h6 aicr-section-title" tabindex="-1">{{#str}} pathsforyou, block_aicourserecommender {{/str}}</h3>
     <ul class="aicr-grid list-unstyled" data-region="list-path">
         {{#paths}}
         <li>{{> block_aicourserecommender/path_card }}</li>

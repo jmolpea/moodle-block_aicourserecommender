@@ -19,30 +19,35 @@
 
     Thumbs up / thumbs down rating of a recommendation, with an optional reason for thumbs down.
 
+    The group is named after the card it belongs to ("Rate this recommendation: Project management").
+    The pressed button shows a check mark, so the current rating does not depend on colour.
+
     Context variables required for this template:
     * uniqid - Unique id of the block
     * type - course or path
     * id - Item id
+    * name - Name of the course or path, already formatted
     * ratedup, rateddown - Current rating
 
     Example context (json):
     {
-        "uniqid": "aicr123", "type": "course", "id": 2, "ratedup": false, "rateddown": false
+        "uniqid": "aicr123", "type": "course", "id": 2, "name": "Project management", "ratedup": false, "rateddown": false
     }
 }}
 <div class="aicr-rating" data-region="rating">
-    <div class="aicr-rating-buttons" role="group" aria-label="{{#str}} rateitem, block_aicourserecommender {{/str}}">
+    <span class="aicr-sr" id="{{uniqid}}-{{type}}-{{id}}-rate">{{#str}} rateitem, block_aicourserecommender {{/str}}: {{{name}}}</span>
+    <div class="aicr-rating-buttons" role="group" aria-labelledby="{{uniqid}}-{{type}}-{{id}}-rate">
         <button type="button" class="btn btn-sm btn-outline-secondary aicr-rate" data-action="rate" data-rating="1"
-            aria-pressed="{{#ratedup}}true{{/ratedup}}{{^ratedup}}false{{/ratedup}}"
-            title="{{#str}} rateuseful, block_aicourserecommender {{/str}}">
-            <span aria-hidden="true">&#128077;</span>
-            <span class="aicr-sr">{{#str}} rateuseful, block_aicourserecommender {{/str}}</span>
+            aria-pressed="{{#ratedup}}true{{/ratedup}}{{^ratedup}}false{{/ratedup}}">
+            <span class="aicr-rate-check" aria-hidden="true">&#10003;</span>
+            <span class="aicr-rate-icon" aria-hidden="true">&#128077;</span>
+            {{#str}} rateuseful, block_aicourserecommender {{/str}}
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary aicr-rate" data-action="rate" data-rating="-1"
-            aria-pressed="{{#rateddown}}true{{/rateddown}}{{^rateddown}}false{{/rateddown}}"
-            title="{{#str}} ratenotuseful, block_aicourserecommender {{/str}}">
-            <span aria-hidden="true">&#128078;</span>
-            <span class="aicr-sr">{{#str}} ratenotuseful, block_aicourserecommender {{/str}}</span>
+            aria-pressed="{{#rateddown}}true{{/rateddown}}{{^rateddown}}false{{/rateddown}}">
+            <span class="aicr-rate-check" aria-hidden="true">&#10003;</span>
+            <span class="aicr-rate-icon" aria-hidden="true">&#128078;</span>
+            {{#str}} ratenotuseful, block_aicourserecommender {{/str}}
         </button>
     </div>
     <div class="aicr-reason-form mt-2" data-region="reason-form" hidden>

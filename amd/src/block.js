@@ -35,6 +35,9 @@ import {getString, getStrings} from 'core/str';
 
 const STATES = ['wizard', 'summary', 'loading', 'results', 'noresults', 'error'];
 
+/** @type {String[]} Error causes that asking again cannot solve today: the "Try again" button is not offered. */
+const NO_RETRY = ['limit', 'noai'];
+
 /** @type {Number} Maximum time to wait for the click log before following a link. */
 const CLICK_TIMEOUT = 700;
 
@@ -104,6 +107,23 @@ class RecommenderBlock {
             window.setTimeout(() => {
                 live.textContent = message;
             }, 50);
+        }
+    }
+
+    /**
+     * Tells the outcome of a request once. After an action of the learner the focus goes to the outcome, so a screen
+     * reader reads it and Tab continues from there; an automatic load is announced without moving the focus.
+     *
+     * @param {HTMLElement|null} target Element that holds the outcome (it needs tabindex="-1").
+     * @param {String} message Text announced when the focus does not move.
+     * @param {Boolean} manual Whether the learner asked for it.
+     */
+    tell(target, message, manual) {
+        if (manual && target) {
+            this.region('live').textContent = '';
+            target.focus();
+        } else {
+            this.announce(message);
         }
     }
 
@@ -197,7 +217,7 @@ class RecommenderBlock {
                     this.goToCard(this.card - 1);
                     break;
                 case 'show-conditions':
-                    this.showConditions();
+                    this.showConditions(target);
                     break;
                 case 'change-interests':
                     this.changeInterests();
@@ -213,7 +233,7 @@ class RecommenderBlock {
                     break;
                 case 'back-to-results':
                 case 'retry':
-                    this.load(false);
+                    this.load(false, true);
                     break;
                 case 'delete-data':
                     this.deleteData(target);
@@ -303,9 +323,11 @@ class RecommenderBlock {
     }
 
     /**
-     * Opens the conditions (privacy notice and AI usage policy of the site) in a dialogue.
+     * Opens the conditions (data used, privacy notice and AI usage policy of the site) in a dialogue.
+     *
+     * @param {HTMLElement} trigger Button that opened it; it gets the focus back.
      */
-    async showConditions() {
+    async showConditions(trigger) {
         const title = await getString('conditionstitle', 'block_aicourserecommender');
         const modal = await Modal.create({
             title,
@@ -314,7 +336,7 @@ class RecommenderBlock {
             removeOnClose: true,
         });
         modal.getRoot().on('modal:hidden', () => {
-            this.root.querySelector('[data-action="show-conditions"]').focus();
+            trigger.focus();
         });
     }
 
@@ -408,7 +430,7 @@ class RecommenderBlock {
         try {
             await this.saveAnswers();
             this.refreshSummary();
-            await this.load(false);
+            await this.load(false, true);
         } catch (error) {
             field.value = previous;
             Notification.exception(error);
@@ -464,7 +486,7 @@ class RecommenderBlock {
             await this.saveAnswers();
             this.root.dataset.hasanswers = '1';
             this.refreshSummary();
-            await this.load(false);
+            await this.load(false, true);
         } catch (error) {
             this.showFormError(error.message || await getString('erroraifailed', 'block_aicourserecommender'));
         } finally {
@@ -476,8 +498,9 @@ class RecommenderBlock {
      * Loads the first page of recommendations.
      *
      * @param {Boolean} force Ignore the stored ranking.
+     * @param {Boolean} manual Whether the learner asked for it (the focus then goes to the outcome).
      */
-    async load(force) {
+    async load(force, manual = false) {
         if (this.loading) {
             return;
         }
@@ -486,9 +509,9 @@ class RecommenderBlock {
         this.announce(await getString('loading', 'block_aicourserecommender'));
         try {
             const result = await Repository.getRecommendations(force);
-            await this.handleResult(result);
+            await this.handleResult(result, manual);
         } catch (error) {
-            await this.showError(error.message || '');
+            await this.showError(error.message || '', '', manual);
         } finally {
             this.loading = false;
         }
@@ -498,8 +521,9 @@ class RecommenderBlock {
      * Handles the answer of get_recommendations.
      *
      * @param {Object} result Result.
+     * @param {Boolean} manual Whether the learner asked for it.
      */
-    async handleResult(result) {
+    async handleResult(result, manual = false) {
         switch (result.status) {
             case 'questionnaire':
                 this.root.dataset.hasanswers = '0';
@@ -511,10 +535,10 @@ class RecommenderBlock {
                 return;
             case 'noresults':
                 this.show('noresults');
-                this.announce(await getString('noresults', 'block_aicourserecommender'));
+                this.tell(this.region('noresults-message'), this.region('noresults-message').textContent, manual);
                 return;
             case 'error':
-                await this.showError(result.error);
+                await this.showError(result.error, result.errorcode || '', manual);
                 return;
         }
         const context = {
@@ -527,21 +551,32 @@ class RecommenderBlock {
         Templates.replaceNodeContents(this.region('results'), html, js);
         this.offsets = {course: result.courses.length, path: result.paths.length};
         this.show('results');
-        this.announce(await getString('resultsloaded', 'block_aicourserecommender', {
+        const loaded = await getString('resultsloaded', 'block_aicourserecommender', {
             courses: result.courses.length,
             paths: result.paths.length,
-        }));
+        });
+        // A notice (limit reached, update failed) is the first thing to know; otherwise the first heading.
+        const notice = this.region('results-notice');
+        this.tell(
+            notice || this.region('results').querySelector('.aicr-section-title'),
+            notice ? `${notice.textContent} ${loaded}` : loaded,
+            manual
+        );
     }
 
     /**
      * Shows the error state.
      *
      * @param {String} message Error message.
+     * @param {String} code Cause given by the server (limit, noai, aifailed, busy) or empty.
+     * @param {Boolean} manual Whether the learner asked for it.
      */
-    async showError(message) {
-        this.region('error-message').textContent = message || await getString('erroraifailed', 'block_aicourserecommender');
+    async showError(message, code = '', manual = false) {
+        const error = this.region('error-message');
+        error.textContent = message || await getString('erroraifailed', 'block_aicourserecommender');
+        this.root.querySelector('[data-action="retry"]').hidden = NO_RETRY.includes(code);
         this.show('error');
-        this.announce(this.region('error-message').textContent);
+        this.tell(error, error.textContent, manual);
     }
 
     /**
