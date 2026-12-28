@@ -40,7 +40,8 @@ class save_answers extends external_api {
         return new external_function_parameters([
             'answers' => new external_multiple_structure(new external_single_structure([
                 'slot' => new external_value(PARAM_INT, 'Question slot'),
-                'answer' => new external_value(PARAM_TEXT, 'Answer, max 1000 characters'),
+                // Plain text, cleaned by questions::clean_answers(). PARAM_TEXT would reject an answer such as "level <B2".
+                'answer' => new external_value(PARAM_RAW, 'Answer as plain text, max 1000 characters'),
             ])),
         ]);
     }
@@ -80,7 +81,7 @@ class save_answers extends external_api {
             'success' => new external_value(PARAM_BOOL, 'Saved'),
             'answers' => new external_multiple_structure(new external_single_structure([
                 'slot' => new external_value(PARAM_INT, 'Question slot'),
-                'answer' => new external_value(PARAM_TEXT, 'Saved answer'),
+                'answer' => new external_value(PARAM_RAW, 'Saved answer, plain text to be escaped when shown'),
             ])),
         ]);
     }

@@ -51,7 +51,9 @@ class feedback_manager {
             throw new \coding_exception('Invalid item type');
         }
         $rating = $rating >= 0 ? 1 : -1;
-        $reason = $rating < 0 ? trim(\core_text::substr(clean_param($reason, PARAM_TEXT), 0, self::MAX_REASON_LENGTH)) : '';
+        // One line of plain text; a "<" that is not a tag is kept (see questions::clean_plain_text()).
+        $reason = trim(preg_replace('/\s+/u', ' ', questions::clean_plain_text($reason)));
+        $reason = $rating < 0 ? trim(\core_text::substr($reason, 0, self::MAX_REASON_LENGTH)) : '';
         $now = \core\di::get(\core\clock::class)->time();
 
         $record = $DB->get_record(self::TABLE, ['userid' => $userid, 'itemtype' => $itemtype, 'itemid' => $itemid]);

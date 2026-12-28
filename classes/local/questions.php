@@ -145,6 +145,25 @@ class questions {
     }
 
     /**
+     * Cleans text typed by a learner (an answer or the reason of a rating) so it is stored as plain text.
+     *
+     * A "<" that is not an HTML tag is kept: "level <B2", "under <30" or "I <3 maths" are plain text. PARAM_TEXT would
+     * cut the text at that "<", and as a web service parameter it would reject the whole request. Complete HTML tags,
+     * invalid UTF-8 and control characters are removed. These texts are escaped when shown and never output as HTML.
+     *
+     * @param string $text Text typed by the learner.
+     * @return string
+     */
+    public static function clean_plain_text(string $text): string {
+        $text = fix_utf8($text);
+        do {
+            $before = $text;
+            $text = (string) preg_replace('~<[a-zA-Z/!?][^<>]*>~u', '', $text);
+        } while ($text !== $before);
+        return (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text);
+    }
+
+    /**
      * Cleans the answers sent by a learner: only active slots, plain text, trimmed and cut to the maximum length.
      *
      * @param array $answers Answers keyed by slot.
@@ -154,7 +173,7 @@ class questions {
         $clean = [];
         foreach (self::get_active() as $question) {
             $slot = $question['slot'];
-            $value = clean_param((string) ($answers[$slot] ?? ''), PARAM_TEXT);
+            $value = self::clean_plain_text((string) ($answers[$slot] ?? ''));
             $value = trim(\core_text::substr($value, 0, self::MAX_ANSWER_LENGTH));
             $clean[$slot] = $value;
         }

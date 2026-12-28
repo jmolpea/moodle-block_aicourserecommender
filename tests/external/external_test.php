@@ -131,6 +131,60 @@ final class external_test extends \externallib_advanced_testcase {
         $this->assertEquals(1, $DB->count_records(ai_client::LOG_TABLE));
     }
 
+    /**
+     * An answer or a reason with a "<" that is not HTML is accepted and kept; real tags are removed.
+     */
+    public function test_text_with_less_than_sign_is_accepted(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $course = $this->plugingenerator->create_candidate_course();
+        save_consent::execute(true);
+
+        $answers = [
+            ['slot' => 1, 'answer' => 'Nurse, I <3 maths and my level is <B2'],
+            ['slot' => 2, 'answer' => 'Groups of <30 people <script>alert(1)</script>'],
+        ];
+        // The same path as the AJAX call: parameters are validated before the function runs.
+        $params = external_api::validate_parameters(save_answers::execute_parameters(), ['answers' => $answers]);
+        $result = external_api::clean_returnvalue(
+            save_answers::execute_returns(),
+            save_answers::execute($params['answers'])
+        );
+        $saved = array_column($result['answers'], 'answer', 'slot');
+        $this->assertSame('Nurse, I <3 maths and my level is <B2', $saved[1]);
+        $this->assertSame('Groups of <30 people alert(1)', $saved[2]);
+        $stored = \block_aicourserecommender\local\answers_manager::get_answers((int) $user->id);
+        $this->assertSame('Nurse, I <3 maths and my level is <B2', $stored[1]);
+
+        get_recommendations::execute();
+        $params = external_api::validate_parameters(
+            submit_feedback::execute_parameters(),
+            ['itemtype' => 'course', 'itemid' => (int) $course->id, 'rating' => -1, 'reason' => "My level is <A2\n<b>bold</b>"]
+        );
+        submit_feedback::execute($params['itemtype'], $params['itemid'], $params['rating'], $params['reason']);
+        $this->assertSame(
+            'My level is <A2 bold',
+            $DB->get_field('block_aicourserecommender_feedback', 'reason', ['userid' => $user->id])
+        );
+    }
+
+    /**
+     * The answers are shown escaped: what a learner typed is never HTML of the page.
+     */
+    public function test_answers_are_escaped_in_the_block(): void {
+        global $PAGE;
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $this->plugingenerator->create_answers((int) $user->id, [1 => 'Level <B2 <img src=x onerror=alert(1)']);
+        $PAGE->set_url('/my/index.php');
+        $PAGE->set_context(\context_system::instance());
+        $renderer = $PAGE->get_renderer('block_aicourserecommender');
+        $html = $renderer->render(new \block_aicourserecommender\output\main((int) $user->id, $this->ai));
+        $this->assertStringContainsString('Level &lt;B2 &lt;img src=x onerror=alert(1)', $html);
+        $this->assertStringNotContainsString('<img src=x', $html);
+    }
+
     public function test_guest_and_capability(): void {
         $this->setGuestUser();
         $this->expectException(\require_login_exception::class);

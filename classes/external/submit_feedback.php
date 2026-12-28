@@ -40,7 +40,13 @@ class submit_feedback extends external_api {
             'itemtype' => new external_value(PARAM_ALPHA, 'course or path'),
             'itemid' => new external_value(PARAM_INT, 'Item id'),
             'rating' => new external_value(PARAM_INT, '1 (useful) or -1 (not useful)'),
-            'reason' => new external_value(PARAM_TEXT, 'Why it does not fit, max 200 characters', VALUE_DEFAULT, ''),
+            // Plain text, cleaned by feedback_manager::save(). PARAM_TEXT would reject a reason such as "I am <B2".
+            'reason' => new external_value(
+                PARAM_RAW,
+                'Why it does not fit, plain text, max 200 characters',
+                VALUE_DEFAULT,
+                ''
+            ),
         ]);
     }
 
