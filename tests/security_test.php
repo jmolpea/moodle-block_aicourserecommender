@@ -227,6 +227,59 @@ final class security_test extends \advanced_testcase {
         $this->assertTrue(answers_manager::needs_consent((int) $user->id));
     }
 
+    /**
+     * "Delete my answers and recommendations" keeps the AI request log, so the daily limit cannot be reset, and the
+     * learner is told what is kept with the real retention period.
+     */
+    public function test_delete_my_data_keeps_the_request_log_and_says_so(): void {
+        global $DB, $PAGE;
+        [$user] = $this->learner_with_ranking();
+        $this->assertSame(1, ai_client::count_user_calls_today((int) $user->id));
+        $this->assertTrue(delete_my_data::execute()['success']);
+        $this->assertSame(1, ai_client::count_user_calls_today((int) $user->id), 'The daily limit is not reset.');
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['userid' => $user->id]));
+
+        $PAGE->set_url('/my/index.php');
+        $PAGE->set_context(\context_system::instance());
+        $renderer = $PAGE->get_renderer('block_aicourserecommender');
+        $export = static fn(): array =>
+            (new \block_aicourserecommender\output\main((int) $user->id, \core\di::get(ai_client::class)))
+                ->export_for_template($renderer);
+        $component = 'block_aicourserecommender';
+        $this->assertSame(get_string('deletemydatakept', $component, 365), $export()['deletekept']);
+        set_config('retentiondays', 10, $component);
+        $this->assertSame(get_string('deletemydatakept', $component, 30), $export()['deletekept'], 'Minimum of the task.');
+        set_config('retentiondays', 0, $component);
+        $this->assertSame(get_string('deletemydatakeptforever', $component), $export()['deletekept']);
+
+        // The Privacy API request does delete the log.
+        \block_aicourserecommender\privacy\provider::delete_user_data((int) $user->id);
+        $this->assertFalse($DB->record_exists(ai_client::LOG_TABLE, ['userid' => $user->id]));
+    }
+
+    /**
+     * The default notice does not promise more than the filter does, in any language of the plugin.
+     */
+    public function test_default_notice_describes_the_filter_limits(): void {
+        $langdir = __DIR__ . '/../lang';
+        foreach (['en', 'es', 'pt'] as $lang) {
+            $string = [];
+            include($langdir . '/' . $lang . '/block_aicourserecommender.php');
+            foreach (['consenttextdefault', 'settings_profile_desc', 'privacy:metadata:core_ai'] as $key) {
+                $this->assertDoesNotMatchRegularExpression(
+                    '/other identifiers are never sent|ni otros identificadores|outros identificadores nunca|'
+                        . 'never names or identifiers|nunca nombres ni identificadores|nunca nomes nem identificadores|'
+                        . 'and any id are never sent|ni ningún identificador|nem qualquer identificador/',
+                    $string[$key],
+                    "{$lang}: {$key}"
+                );
+            }
+            // The notice names the negative ratings and asks not to write data of other people.
+            $this->assertMatchesRegularExpression('/Not useful for me|No me sirve|Não me serve/', $string['consenttextdefault']);
+            $this->assertMatchesRegularExpression('/other people|otras personas|outras pessoas/', $string['consenttextdefault']);
+        }
+    }
+
     public function test_retention_and_history_cap(): void {
         global $DB;
         $user = $this->getDataGenerator()->create_user();

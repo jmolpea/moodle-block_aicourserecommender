@@ -37,6 +37,7 @@
     * speechlang - BCP 47 language for dictation
     * catalogurl - Course catalogue URL
     * requireconsent - Whether consent is required
+    * deletekept - What "Delete my answers and recommendations" keeps and for how long
 
     Example context (json):
     {
@@ -62,7 +63,8 @@
         "maxlength": 1000,
         "speechlang": "en",
         "catalogurl": "https://example.com/course/index.php",
-        "requireconsent": true
+        "requireconsent": true,
+        "deletekept": "The technical log of AI requests is kept for 365 days."
     }
 }}
 <div class="block-aicourserecommender" id="{{uniqid}}" data-region="aicr-root" data-state="{{state}}"
@@ -74,6 +76,7 @@
     <div class="aicr-sr" aria-live="polite" aria-atomic="true" data-region="live"></div>
 
     <div data-region="wizard" {{^iswizard}}hidden{{/iswizard}}>
+        <div class="alert alert-info small" role="status" data-region="deleted-notice" hidden></div>
         <div class="aicr-intro" data-region="intro">
             <p class="aicr-intro-title">{{#str}} introtitle, block_aicourserecommender {{/str}}</p>
             <ol class="aicr-steps">
@@ -213,7 +216,7 @@
             <button type="button" class="btn btn-link btn-sm p-0" data-action="back-to-results">
                 {{#str}} backtoresults, block_aicourserecommender {{/str}}
             </button>
-            <button type="button" class="btn btn-link btn-sm p-0" data-action="delete-data">
+            <button type="button" class="btn btn-link btn-sm p-0" data-action="delete-data" data-kept="{{deletekept}}">
                 {{#str}} deletemydata, block_aicourserecommender {{/str}}
             </button>
         </div>

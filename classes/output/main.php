@@ -20,6 +20,7 @@ use block_aicourserecommender\local\ai_client;
 use block_aicourserecommender\local\answers_manager;
 use block_aicourserecommender\local\config;
 use block_aicourserecommender\local\questions;
+use block_aicourserecommender\task\cleanup;
 use core\output\renderable;
 use core\output\renderer_base;
 use core\output\templatable;
@@ -118,6 +119,11 @@ class main implements renderable, templatable {
             $consenttext = get_string('consenttextdefault', 'block_aicourserecommender');
         }
         $policyaccepted = $this->client->has_accepted_policy($this->userid);
+        // The delete button keeps the AI request log: the learner is told for how long, with the real period.
+        $retention = config::get_int('retentiondays');
+        $deletekept = $retention > 0
+            ? get_string('deletemydatakept', 'block_aicourserecommender', max(cleanup::MIN_DAYS, $retention))
+            : get_string('deletemydatakeptforever', 'block_aicourserecommender');
 
         return [
             'uniqid' => $this->uniqid,
@@ -136,6 +142,7 @@ class main implements renderable, templatable {
             'speechlang' => str_replace('_', '-', current_language()),
             'catalogurl' => (new \moodle_url('/course/index.php'))->out(false),
             'requireconsent' => $requireconsent,
+            'deletekept' => $deletekept,
         ];
     }
 }

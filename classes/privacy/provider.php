@@ -16,6 +16,7 @@
 
 namespace block_aicourserecommender\privacy;
 
+use block_aicourserecommender\local\ai_client;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
@@ -60,7 +61,7 @@ class provider implements
             'answers' => 'privacy:metadata:answers:answers',
             'consent' => 'privacy:metadata:answers:consent',
             'timeconsent' => 'privacy:metadata:answers:timeconsent',
-            'timecreated' => 'privacy:metadata:timecreated',
+            'timecreated' => 'privacy:metadata:answers:timecreated',
             'timemodified' => 'privacy:metadata:timemodified',
         ], 'privacy:metadata:answers');
         $collection->add_database_table('block_aicourserecommender_answerhist', [
@@ -70,10 +71,15 @@ class provider implements
         ], 'privacy:metadata:answerhist');
         $collection->add_database_table('block_aicourserecommender_ranking', [
             'userid' => 'privacy:metadata:answers:userid',
+            'hash' => 'privacy:metadata:ranking:hash',
+            'userhash' => 'privacy:metadata:ranking:hash',
             'lang' => 'privacy:metadata:ranking:lang',
             'courses' => 'privacy:metadata:ranking:courses',
             'paths' => 'privacy:metadata:ranking:paths',
-            'timecreated' => 'privacy:metadata:timecreated',
+            'candidates' => 'privacy:metadata:ranking:candidates',
+            'pathcandidates' => 'privacy:metadata:ranking:candidates',
+            'timecreated' => 'privacy:metadata:ranking:timecreated',
+            'timemodified' => 'privacy:metadata:ranking:timemodified',
             'timeexpires' => 'privacy:metadata:ranking:timeexpires',
         ], 'privacy:metadata:ranking');
         $collection->add_database_table('block_aicourserecommender_feedback', [
@@ -97,6 +103,7 @@ class provider implements
             'userid' => 'privacy:metadata:answers:userid',
             'calltype' => 'privacy:metadata:ailog:calltype',
             'success' => 'privacy:metadata:ailog:success',
+            'error' => 'privacy:metadata:ailog:error',
             'duration' => 'privacy:metadata:ailog:duration',
             'tokens' => 'privacy:metadata:ailog:tokens',
             'timecreated' => 'privacy:metadata:timecreated',
@@ -145,7 +152,11 @@ class provider implements
                 $userlist->add_user((int) $context->instanceid);
             }
         } else if ($context instanceof \context_system) {
-            $userlist->add_from_sql('usermodified', 'SELECT usermodified FROM {block_aicourserecommender_paths}', []);
+            $userlist->add_from_sql(
+                'usermodified',
+                'SELECT usermodified FROM {block_aicourserecommender_paths} WHERE usermodified <> 0',
+                []
+            );
         }
     }
 
@@ -192,6 +203,8 @@ class provider implements
                         'answers' => json_decode((string) $answers->answers, true),
                         'consent' => transform::yesno($answers->consent),
                         'timeconsent' => $answers->timeconsent ? transform::datetime($answers->timeconsent) : '-',
+                        // The record is born with the first acceptance or the first answers, whichever comes first.
+                        'timecreated' => transform::datetime($answers->timecreated),
                         'timemodified' => transform::datetime($answers->timemodified),
                     ]
                 );
@@ -217,7 +230,12 @@ class provider implements
                         'lang' => $ranking->lang,
                         'courses' => json_decode((string) $ranking->courses, true),
                         'paths' => json_decode((string) $ranking->paths, true),
+                        // The courses and paths that were compared, without the internal fingerprints.
+                        'candidatecourseids' => self::candidate_ids($ranking->candidates),
+                        'candidatepathids' => self::candidate_ids($ranking->pathcandidates),
                         'timecreated' => transform::datetime($ranking->timecreated),
+                        // Not the date of a new ranking: the daily task also moves it when it finds nothing new.
+                        'timemodified' => transform::datetime($ranking->timemodified),
                         'timeexpires' => transform::datetime($ranking->timeexpires),
                     ]
                 );
@@ -232,6 +250,7 @@ class provider implements
                         'itemid' => $f->itemid,
                         'rating' => $f->rating,
                         'reason' => $f->reason,
+                        'timecreated' => transform::datetime($f->timecreated),
                         'timemodified' => transform::datetime($f->timemodified),
                         ],
                         array_values($feedback)
@@ -262,6 +281,8 @@ class provider implements
                         static fn($l) => [
                         'calltype' => $l->calltype,
                         'success' => transform::yesno($l->success),
+                        // The kind of failure, never the technical message of the provider.
+                        'errortype' => self::error_type($l),
                         'duration' => $l->duration,
                         'tokens' => $l->tokens,
                         'timecreated' => transform::datetime($l->timecreated),
@@ -339,6 +360,31 @@ class provider implements
         foreach (self::USER_TABLES as $table) {
             $DB->delete_records($table, ['userid' => $userid]);
         }
+    }
+
+    /**
+     * Ids of the courses or paths that were compared for a ranking, from the stored "id => fingerprint" map.
+     *
+     * @param string|null $json Stored JSON map.
+     * @return int[]
+     */
+    protected static function candidate_ids(?string $json): array {
+        $map = json_decode((string) $json, true);
+        return is_array($map) ? array_map('intval', array_keys($map)) : [];
+    }
+
+    /**
+     * Kind of failure of a logged AI request, as text for the export. Empty when the request succeeded.
+     *
+     * @param \stdClass $log Log record.
+     * @return string
+     */
+    protected static function error_type(\stdClass $log): string {
+        if (!empty($log->success)) {
+            return '';
+        }
+        $category = ai_client::error_category((string) $log->error);
+        return get_string('privacy:errortype_' . $category, 'block_aicourserecommender');
     }
 
     /**

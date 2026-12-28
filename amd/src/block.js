@@ -322,6 +322,7 @@ class RecommenderBlock {
      * Opens the wizard at the first card.
      */
     openWizard() {
+        this.region('deleted-notice').hidden = true;
         this.region('acceptance').hidden = !this.needsAcceptance();
         this.show('wizard');
         this.card = 0;
@@ -555,8 +556,10 @@ class RecommenderBlock {
             {key: 'delete', component: 'core'},
             {key: 'deletemydatadone', component: 'block_aicourserecommender'},
         ]);
+        // What is deleted and what is kept (the AI request log, with its real retention period).
+        const body = `<p>${question}</p><p>${escapeHtml(button.dataset.kept)}</p>`;
         try {
-            await Notification.saveCancelPromise(title, question, label);
+            await Notification.saveCancelPromise(title, body, label);
         } catch (cancelled) {
             button.focus();
             return;
@@ -579,7 +582,10 @@ class RecommenderBlock {
         this.region('results').innerHTML = '';
         this.refreshSummary();
         this.openWizard();
-        this.announce(done);
+        // The result stays on screen, above the first question; the status region announces it.
+        const notice = this.region('deleted-notice');
+        notice.textContent = done;
+        notice.hidden = false;
     }
 
     /**

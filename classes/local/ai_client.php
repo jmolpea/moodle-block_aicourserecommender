@@ -45,6 +45,11 @@ class ai_client {
     /** @var string Log table. */
     public const LOG_TABLE = 'block_aicourserecommender_ailog';
 
+    /** @var string Kind of failure: the provider rejected the request because of its rate limit. */
+    public const ERROR_RATELIMIT = 'ratelimit';
+    /** @var string Kind of failure: any other error of the AI subsystem or the provider. */
+    public const ERROR_FAILED = 'failed';
+
     /** @var int Error code of the last text generation, 0 when it succeeded. */
     protected int $lasterrorcode = 0;
 
@@ -58,6 +63,20 @@ class ai_client {
      */
     public function is_rate_limited(): bool {
         return $this->lasterrorcode === 429 || stripos($this->lasterror, 'rate limit') !== false;
+    }
+
+    /**
+     * Kind of failure of a logged error message. The message itself is technical text of the provider, kept for the
+     * administrator; learners only get the kind of failure.
+     *
+     * @param string $error Error message as stored in the log.
+     * @return string One of the ERROR_* constants.
+     */
+    public static function error_category(string $error): string {
+        if (stripos($error, 'rate limit') !== false || preg_match('/\b429\b/', $error)) {
+            return self::ERROR_RATELIMIT;
+        }
+        return self::ERROR_FAILED;
     }
 
     /**

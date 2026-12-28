@@ -65,6 +65,115 @@ final class provider_test extends provider_testcase {
         $this->assertContains('core_ai', $names);
     }
 
+    /**
+     * Every column of the learner tables is declared, field by field against install.xml, with an existing string.
+     */
+    public function test_metadata_declares_every_field_of_the_user_tables(): void {
+        global $CFG;
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('block_aicourserecommender'));
+        $declared = [];
+        foreach ($collection->get_collection() as $item) {
+            if ($item instanceof \core_privacy\local\metadata\types\database_table) {
+                $declared[$item->get_name()] = $item->get_privacy_fields();
+            }
+        }
+        $xml = simplexml_load_file($CFG->dirroot . '/blocks/aicourserecommender/db/install.xml');
+        $checked = 0;
+        foreach ($xml->TABLES->TABLE as $table) {
+            $name = (string) $table['NAME'];
+            if (!in_array($name, provider::USER_TABLES, true)) {
+                continue;
+            }
+            foreach ($table->FIELDS->FIELD as $field) {
+                $fieldname = (string) $field['NAME'];
+                if ($fieldname === 'id') {
+                    continue;
+                }
+                $this->assertArrayHasKey($fieldname, $declared[$name], "{$name}.{$fieldname} is not declared");
+                $this->assertTrue(
+                    get_string_manager()->string_exists($declared[$name][$fieldname], 'block_aicourserecommender'),
+                    "{$name}.{$fieldname} has no string"
+                );
+                $checked++;
+            }
+        }
+        $this->assertGreaterThan(30, $checked);
+    }
+
+    /**
+     * The export tells the first date from the last change, says what the ranking date means and never copies the
+     * technical error text of the provider.
+     */
+    public function test_export_dates_candidates_and_error_type(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $clock = $this->mock_clock_with_frozen(1766000000);
+        $t0 = $clock->time();
+        $u1 = $this->getDataGenerator()->create_user();
+        $u2 = $this->getDataGenerator()->create_user();
+
+        $this->setUser($u1);
+        answers_manager::save_consent((int) $u1->id);
+        answers_manager::save_answers((int) $u1->id, [1 => 'Nurse']);
+        feedback_manager::save((int) $u1->id, 'course', 5, 1);
+        $this->setUser($u2);
+        answers_manager::save_answers((int) $u2->id, [1 => 'Answer of the other learner']);
+        feedback_manager::save((int) $u2->id, 'course', 5, -1, 'Reason of the other learner');
+
+        // One hour later the first learner changes the answers and the rating.
+        $clock->bump(HOURSECS);
+        $t1 = $clock->time();
+        $this->setUser($u1);
+        answers_manager::save_answers((int) $u1->id, [1 => 'Head nurse']);
+        feedback_manager::save((int) $u1->id, 'course', 5, -1, 'Too long');
+
+        // The ranking was generated at t0 and only checked by the daily task two days later.
+        $t2 = $t0 + 2 * DAYSECS;
+        $DB->insert_record('block_aicourserecommender_ranking', ['userid' => $u1->id, 'hash' => sha1('a'),
+            'userhash' => sha1('b'), 'lang' => 'en', 'courses' => '[{"id":5,"score":80,"reason":"R"}]', 'paths' => '[]',
+            'candidates' => '{"5":"aaa","7":"bbb"}', 'pathcandidates' => '{"3":"ccc"}',
+            'timecreated' => $t0, 'timemodified' => $t2, 'timeexpires' => $t0 + DAYSECS]);
+        foreach ([[1, ''], [0, 'Incorrect API key provided: sk-secret-123'], [0, 'User rate limit exceeded']] as $i => $call) {
+            $DB->insert_record('block_aicourserecommender_ailog', ['userid' => $u1->id, 'calltype' => 'ranking',
+                'success' => $call[0], 'error' => $call[1], 'duration' => 10, 'tokens' => 5, 'timecreated' => $t0 + $i]);
+        }
+
+        $context = \context_user::instance($u1->id);
+        $this->export_context_data_for_user((int) $u1->id, $context, 'block_aicourserecommender');
+        $writer = writer::with_context($context);
+        $component = 'block_aicourserecommender';
+        $pluginname = get_string('pluginname', $component);
+        $date = static fn(int $time): string => \core_privacy\local\request\transform::datetime($time);
+
+        $answers = $writer->get_data([$pluginname, get_string('privacy:answers', $component)]);
+        $this->assertSame('Head nurse', $answers->answers[1]);
+        $this->assertSame($date($t0), $answers->timecreated);
+        $this->assertSame($date($t1), $answers->timemodified);
+
+        $ratings = $writer->get_data([$pluginname, get_string('privacy:feedback', $component)]);
+        $this->assertCount(1, $ratings->ratings);
+        $this->assertSame($date($t0), $ratings->ratings[0]['timecreated']);
+        $this->assertSame($date($t1), $ratings->ratings[0]['timemodified']);
+
+        $ranking = $writer->get_data([$pluginname, get_string('privacy:ranking', $component)]);
+        $this->assertSame($date($t0), $ranking->timecreated);
+        $this->assertSame($date($t2), $ranking->timemodified);
+        $this->assertSame([5, 7], $ranking->candidatecourseids);
+        $this->assertSame([3], $ranking->candidatepathids);
+
+        $calls = $writer->get_data([$pluginname, get_string('privacy:ailog', $component)])->calls;
+        $this->assertSame('', $calls[0]['errortype']);
+        $this->assertSame(get_string('privacy:errortype_failed', $component), $calls[1]['errortype']);
+        $this->assertSame(get_string('privacy:errortype_ratelimit', $component), $calls[2]['errortype']);
+
+        // Nothing of the provider message, the fingerprints or the other learner leaves in this export.
+        $everything = json_encode([$answers, $ratings, $ranking, $calls,
+            $writer->get_data([$pluginname, get_string('privacy:history', $component)])]);
+        $this->assertStringNotContainsString('sk-secret', $everything);
+        $this->assertStringNotContainsString('aaa', $everything);
+        $this->assertStringNotContainsString('other learner', $everything);
+    }
+
     public function test_contexts_users_export_and_delete(): void {
         global $DB;
         $this->resetAfterTest();
