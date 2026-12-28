@@ -22,6 +22,7 @@
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use block_aicourserecommender\local\path_checker;
 use block_aicourserecommender\local\path_manager;
 
 require_once(__DIR__ . '/../../config.php');
@@ -67,6 +68,13 @@ if ($action && $id) {
             break;
         case 'show':
             path_manager::set_visible($id, true);
+            // Optional check: the path is published anyway; the editor is told what learners will find.
+            if (path_checker::is_enabled()) {
+                $warning = path_checker::get_warning(path_manager::get_path($id, MUST_EXIST), path_checker::check_path($id));
+                if ($warning !== '') {
+                    \core\notification::warning($warning);
+                }
+            }
             break;
         case 'up':
             path_manager::move($id, -1);
@@ -79,7 +87,10 @@ if ($action && $id) {
 }
 
 $paths = array_values(path_manager::get_paths());
-$courses = path_manager::get_courses_of_paths(array_map(static fn($p) => (int) $p->id, $paths));
+$pathids = array_map(static fn($p) => (int) $p->id, $paths);
+$courses = path_manager::get_courses_of_paths($pathids);
+// Optional check, off by default: each path shows the courses in which learners cannot enrol from it.
+$problems = path_checker::is_enabled() ? path_checker::check_paths($pathids) : [];
 $rows = [];
 foreach ($paths as $index => $path) {
     $actionurl = static fn(string $name): string =>
@@ -98,6 +109,9 @@ foreach ($paths as $index => $path) {
         'downlabel' => get_string('movedown_a', $component, $plainname),
         'visible' => (bool) $path->visible,
         'coursecount' => count($courses[$path->id] ?? []),
+        'hasproblems' => !empty($problems[$path->id]),
+        'problemsummary' => get_string('pathcheck_summary', $component, count($problems[$path->id] ?? [])),
+        'problems' => array_column($problems[$path->id] ?? [], 'text'),
         'viewurl' => (new moodle_url('/blocks/aicourserecommender/path.php', ['id' => $path->id]))->out(false),
         'editurl' => (new moodle_url('/blocks/aicourserecommender/editpath.php', ['id' => $path->id]))->out(false),
         'hideurl' => $actionurl('hide'),

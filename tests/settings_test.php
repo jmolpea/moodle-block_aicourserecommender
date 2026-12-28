@@ -67,7 +67,8 @@ final class settings_test extends \advanced_testcase {
             'imagestyleprompt', 'includehiddenfields', 'institutionprompt', 'localfallback', 'maxcoursesperprompt',
             'maxpathresults', 'maxpaths',
             'maxranked', 'maxresults', 'negativedays', 'notifyactivedays', 'notifyenabled', 'notifymaxusers',
-            'notifythreshold', 'profilefields', 'questions', 'requireconsent', 'retentiondays', 'showpaths', 'summariesperrun'];
+            'notifythreshold', 'pathcheck', 'profilefields', 'questions', 'requireconsent', 'retentiondays', 'showpaths',
+            'summariesperrun'];
         $this->assertSame($expected, $stored);
         foreach (config::INT_DEFAULTS as $name => $default) {
             $value = $settings[$name]->get_defaultsetting();
@@ -100,6 +101,7 @@ final class settings_test extends \advanced_testcase {
         $this->assertSame('notifyheading', $group('notifythreshold'));
         $this->assertSame('pathsheading', $group('maxpathresults'));
         $this->assertSame('pathsheading', $group('maxpaths'));
+        $this->assertSame('pathsheading', $group('pathcheck'));
         $this->assertSame('resultsheading', $group('maxresults'));
         $this->assertSame('privacyheading', $group('retentiondays'));
         $this->assertSame('aiheading', $group('dailylimit'));

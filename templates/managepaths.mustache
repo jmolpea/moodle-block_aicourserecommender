@@ -20,7 +20,8 @@
     List of learning paths with their actions.
 
     Context variables required for this template:
-    * paths - Paths with urls and the label of each action, which names the path
+    * paths - Paths with urls and the label of each action, which names the path. With the optional check of
+      courses switched on: hasproblems, problemsummary and problems (HTML safe texts, one per course)
     * haspaths - Whether there are paths
     * addurl, reporturl, canreport, settingsurl, cansettings, manualurl
 
@@ -34,7 +35,9 @@
             "editurl": "https://example.com/e", "hideurl": "https://example.com/h", "showurl": "https://example.com/s",
             "deleteurl": "https://example.com/d", "upurl": "", "downurl": "https://example.com/down",
             "editlabel": "Edit Leadership", "hidelabel": "Hide Leadership", "showlabel": "Show Leadership",
-            "deletelabel": "Delete Leadership", "uplabel": "Move Leadership up", "downlabel": "Move Leadership down"
+            "deletelabel": "Delete Leadership", "uplabel": "Move Leadership up", "downlabel": "Move Leadership down",
+            "hasproblems": true, "problemsummary": "Learners cannot enrol in 1 course from this path:",
+            "problems": ["\"Negotiation\" is hidden: learners do not see it."]
         }]
     }
 }}
@@ -66,7 +69,17 @@
                     {{#downurl}}<a href="{{downurl}}">{{#pix}} t/down, core, {{downlabel}} {{/pix}}</a>{{/downurl}}
                 </td>
                 <th scope="row" class="aicr-path-name"><a href="{{viewurl}}">{{{name}}}</a></th>
-                <td>{{coursecount}}</td>
+                <td class="aicr-path-courses">
+                    {{coursecount}}
+                    {{#hasproblems}}
+                    <div class="aicr-pathcheck small">
+                        <strong>{{problemsummary}}</strong>
+                        <ul>
+                            {{#problems}}<li>{{{.}}}</li>{{/problems}}
+                        </ul>
+                    </div>
+                    {{/hasproblems}}
+                </td>
                 <td>{{#visible}}{{#str}} yes {{/str}}{{/visible}}{{^visible}}{{#str}} no {{/str}}{{/visible}}</td>
                 <td class="text-nowrap aicr-path-actions">
                     <a href="{{editurl}}">{{#pix}} t/edit, core, {{editlabel}} {{/pix}}</a>

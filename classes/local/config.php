@@ -52,6 +52,7 @@ class config {
         'summariesperrun' => 50,
         'retentiondays' => 365,
         'localfallback' => 0,
+        'pathcheck' => 0,
     ];
 
     /** @var string[] Standard profile fields that can be sent to the AI. */

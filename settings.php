@@ -313,6 +313,13 @@ if ($ADMIN->fulltree) {
             1
         ));
     }
+    // Optional and off by default: a warning for whoever edits a path, never a block.
+    $settings->add(new admin_setting_configcheckbox(
+        'block_aicourserecommender/pathcheck',
+        new lang_string('pathcheck', $component),
+        new lang_string('pathcheck_desc', $component),
+        0
+    ));
     $settings->add(new admin_setting_configtextarea(
         'block_aicourserecommender/imagestyleprompt',
         new lang_string('imagestyleprompt', $component),

@@ -590,6 +590,22 @@
     overflow-wrap: anywhere;
 }
 
+/* Optional check of the courses of a path: a warning for the editor under the number of courses. */
+.aicr-managepaths .aicr-pathcheck {
+    min-width: 16rem;
+    margin-top: 0.35rem;
+    padding: 0.4rem 0.6rem;
+    border-inline-start: 3px solid var(--bs-warning, #f0ad4e);
+    border-radius: 0.25rem;
+    font-weight: normal;
+    white-space: normal;
+}
+
+.aicr-managepaths .aicr-pathcheck ul {
+    margin: 0.25rem 0 0;
+    padding-inline-start: 1.1rem;
+}
+
 .aicr-managepaths .aicr-paths-table .aicr-path-actions a,
 .aicr-managepaths .aicr-paths-table .aicr-path-order a {
     display: inline-flex;

@@ -168,7 +168,7 @@ class candidate_finder {
      *
      * @return int[]|null Null when the filter is off.
      */
-    protected function get_category_ids(): ?array {
+    public function get_category_ids(): ?array {
         $selected = config::get_category_filter();
         if ($selected === null) {
             return null;

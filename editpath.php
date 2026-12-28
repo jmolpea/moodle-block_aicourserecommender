@@ -23,6 +23,7 @@
  */
 
 use block_aicourserecommender\form\path_form;
+use block_aicourserecommender\local\path_checker;
 use block_aicourserecommender\local\path_manager;
 
 require_once(__DIR__ . '/../../config.php');
@@ -121,6 +122,13 @@ if ($formdata = $form->get_data()) {
                 'filepath' => '/',
                 'filename' => $draft->get_filename(),
             ], $draft);
+        }
+    }
+    // Optional check: the path is already saved; the editor is told which courses learners cannot enrol in.
+    if (path_checker::is_enabled()) {
+        $warning = path_checker::get_warning(path_manager::get_path($pathid, MUST_EXIST), path_checker::check_path($pathid));
+        if ($warning !== '') {
+            \core\notification::warning($warning);
         }
     }
     redirect($returnurl, get_string('pathsaved', $component), null, \core\output\notification::NOTIFY_SUCCESS);
