@@ -69,11 +69,15 @@ Feature: Get AI course recommendations
 
   Scenario: Read the conditions in a dialogue
     Given I press "Change my interests"
-    And I press "Delete my data"
+    And I press "Delete my answers and recommendations"
+    And I should see "One thing is kept: the technical log of the AI requests made for you" in the ".modal-dialog" "css_element"
+    And I should see "deletes it automatically after 365 days" in the ".modal-dialog" "css_element"
     And I click on "Delete" "button" in the ".modal-dialog" "css_element"
+    And I should see "Your answers, recommendations and ratings have been deleted." in the "AI course recommender" "block"
     When I press "Read the conditions"
     Then I should see "How your data is used" in the ".modal-dialog" "css_element"
-    And I should see "Your name, email, username and other identifiers are never sent" in the ".modal-dialog" "css_element"
+    And I should see "Your name, username and email are not sent." in the ".modal-dialog" "css_element"
+    And I should see "This automatic filter cannot recognise everything" in the ".modal-dialog" "css_element"
 
   Scenario: Enrol from a recommendation
     When I click on "[data-itemtype='course'] [data-action='enrol']" "css_element"
