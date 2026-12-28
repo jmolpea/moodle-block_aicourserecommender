@@ -21,11 +21,82 @@
 
 /* AI course recommender. Layout adapts to the width of the block container, not the window:
    block.js measures the container with a ResizeObserver and sets aicr-w-md (>= 520px) and aicr-w-lg (>= 900px). */
-.block-aicourserecommender {
+.block-aicourserecommender,
+.aicr-pathpage {
     --aicr-accent: var(--bs-primary, var(--primary, #0f6cbf));
+    --aicr-on-accent: #fff;
+    --aicr-accent-text: var(--aicr-accent);
     --aicr-accent-soft: rgba(15, 108, 191, 0.08);
+    --aicr-surface: var(--bs-body-bg, #fff);
+    --aicr-border: rgba(0, 0, 0, 0.125);
+    --aicr-muted: #6a737b;
+    --aicr-track: rgba(0, 0, 0, 0.08);
+    --aicr-faint: rgba(0, 0, 0, 0.03);
+    --aicr-placeholder: #e9ecef;
+    --aicr-pressed: #343a40;
+    --aicr-on-pressed: #fff;
     --aicr-radius: 0.75rem;
 }
+
+/* Dark mode of the theme (Moodle 5.x themes that set data-bs-theme): surfaces, borders and secondary text follow it. */
+[data-bs-theme="dark"] .block-aicourserecommender,
+[data-bs-theme="dark"] .aicr-pathpage {
+    --aicr-surface: var(--bs-body-bg, #212529);
+    --aicr-border: rgba(255, 255, 255, 0.24);
+    --aicr-muted: #b4bcc4;
+    --aicr-track: rgba(255, 255, 255, 0.18);
+    --aicr-faint: rgba(255, 255, 255, 0.06);
+    --aicr-placeholder: rgba(255, 255, 255, 0.12);
+    --aicr-pressed: #e9ecef;
+    --aicr-on-pressed: #212529;
+}
+
+/* Text over the brand colour, whatever the primary colour of the theme is. Where the browser can work a colour out
+   of another one (relative colour syntax), the text over the accent is black or white, the one that reads on it:
+   white while the relative luminance of the accent (the y of xyz-d65, the one WCAG uses) is under 0.179, black from
+   there on. And the accent written as text or drawn as an outline keeps its hue: on light surfaces it is dimmed to a
+   luminance of 0.15 at most, on dark ones it is mixed with white up to a luminance of 0.35 at least. Elsewhere the
+   values above stay. Inside clamp(), min() and max() a sum in brackets goes in its own calc(): Moodle's CSS parser
+   drops a declaration that has bare brackets there. Moodle's stylelint validator does not know this syntax: that
+   check, and only that one, is switched off on these lines. */
+/* stylelint-disable csstree/validator */
+@supports (color: color(from white xyz-d65 x calc(clamp(0, 179000 - y * 1000000, 1)) z)) {
+    .block-aicourserecommender,
+    .aicr-pathpage,
+    [data-bs-theme="dark"] .block-aicourserecommender,
+    [data-bs-theme="dark"] .aicr-pathpage {
+        --aicr-on-accent:
+            color(
+                from var(--aicr-accent) xyz-d65
+                calc(0.9505 * clamp(0, 179000 - y * 1000000, 1))
+                calc(clamp(0, 179000 - y * 1000000, 1))
+                calc(1.0888 * clamp(0, 179000 - y * 1000000, 1))
+            );
+    }
+
+    .block-aicourserecommender,
+    .aicr-pathpage {
+        --aicr-accent-text:
+            color(
+                from var(--aicr-accent) xyz-d65
+                calc(x * min(1, 0.15 / max(y, 0.0001)))
+                calc(y * min(1, 0.15 / max(y, 0.0001)))
+                calc(z * min(1, 0.15 / max(y, 0.0001)))
+            );
+    }
+
+    [data-bs-theme="dark"] .block-aicourserecommender,
+    [data-bs-theme="dark"] .aicr-pathpage {
+        --aicr-accent-text:
+            color(
+                from var(--aicr-accent) xyz-d65
+                calc(x + 0.9505 * max(0, calc((0.35 - y) / (1.0001 - y))) - x * max(0, calc((0.35 - y) / (1.0001 - y))))
+                calc(y + max(0, calc((0.35 - y) / (1.0001 - y))) - y * max(0, calc((0.35 - y) / (1.0001 - y))))
+                calc(z + 1.0888 * max(0, calc((0.35 - y) / (1.0001 - y))) - z * max(0, calc((0.35 - y) / (1.0001 - y))))
+            );
+    }
+}
+/* stylelint-enable csstree/validator */
 
 /* Visually hidden but read by screen readers; does not rely on the theme defining sr-only or visually-hidden. */
 .aicr-sr {
@@ -87,7 +158,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #fff;
+    color: var(--aicr-on-accent);
     background: var(--aicr-accent);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
@@ -101,11 +172,11 @@
 
 /* Question cards. */
 .block-aicourserecommender .aicr-qcard {
-    border: 1px solid rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--aicr-border);
     border-radius: var(--aicr-radius);
     padding: 1rem;
     margin: 0 0 0.75rem;
-    background: #fff;
+    background: var(--aicr-surface);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
     animation: aicr-fadein 0.25s ease-out;
 }
@@ -118,14 +189,14 @@
 }
 
 .block-aicourserecommender .aicr-progress-text {
-    color: #6a737b;
+    color: var(--aicr-muted);
     margin-bottom: 0.25rem;
 }
 
 .block-aicourserecommender .aicr-progress {
     height: 0.3rem;
     border-radius: 0.3rem;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--aicr-track);
     margin-bottom: 0.75rem;
     overflow: hidden;
 }
@@ -145,7 +216,7 @@
 }
 
 .block-aicourserecommender .aicr-question-help {
-    color: #6a737b;
+    color: var(--aicr-muted);
     margin-bottom: 0.5rem;
 }
 
@@ -155,11 +226,18 @@
 }
 
 .block-aicourserecommender .aicr-mic {
-    border: 1px solid var(--aicr-accent);
-    color: var(--aicr-accent);
+    border: 1px solid var(--aicr-accent-text);
+    color: var(--aicr-accent-text);
     border-radius: 2rem;
-    background: #fff;
+    background: var(--aicr-surface);
     padding: 0.25rem 0.75rem;
+}
+
+/* On a dark surface the button keeps the light shade of the accent, also in a theme that darkens this button for its
+   light mode (hence the weight of the selector). */
+[data-bs-theme="dark"] body .block-aicourserecommender .aicr-mic:not(.aicr-recording) {
+    border-color: var(--aicr-accent-text);
+    color: var(--aicr-accent-text);
 }
 
 .block-aicourserecommender .aicr-nav,
@@ -175,10 +253,19 @@
     flex: 1 1 auto;
 }
 
+/* What is sent to the AI, said before the first answer. */
+.block-aicourserecommender .aicr-datanote {
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-inline-start: 3px solid var(--aicr-accent);
+    background: var(--aicr-faint);
+    border-radius: 0.25rem;
+}
+
 .block-aicourserecommender .aicr-acceptance {
     padding: 0.75rem 1rem;
     border-radius: var(--aicr-radius);
-    background: rgba(0, 0, 0, 0.03);
+    background: var(--aicr-faint);
     font-size: 0.875rem;
 }
 
@@ -193,14 +280,14 @@
 }
 
 .block-aicourserecommender .aicr-summary-item {
-    border: 1px solid rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--aicr-border);
     border-radius: var(--aicr-radius);
     padding: 0.75rem 1rem;
     margin-bottom: 0.5rem;
 }
 
 .block-aicourserecommender .aicr-summary-question {
-    color: #6a737b;
+    color: var(--aicr-muted);
     margin-bottom: 0.25rem;
 }
 
@@ -211,7 +298,7 @@
 
 .block-aicourserecommender .aicr-summary-answer.aicr-empty {
     font-style: italic;
-    color: #6a737b;
+    color: var(--aicr-muted);
 }
 
 .block-aicourserecommender .aicr-grid {
@@ -246,7 +333,7 @@
     width: 100%;
     aspect-ratio: 16 / 7;
     object-fit: cover;
-    background-color: #e9ecef;
+    background-color: var(--aicr-placeholder);
 }
 
 .block-aicourserecommender .aicr-card-body {
@@ -292,10 +379,31 @@
     width: auto;
 }
 
+/* Ratings: text buttons, 44px tall. The current rating shows a check mark and bold text, not only another colour. */
+.block-aicourserecommender .aicr-rate {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.75rem;
+}
+
+.block-aicourserecommender .aicr-rate .aicr-rate-check {
+    display: none;
+}
+
 .block-aicourserecommender .aicr-rate[aria-pressed="true"] {
-    color: #fff;
-    background-color: #495057;
-    border-color: #495057;
+    color: var(--aicr-on-pressed);
+    background-color: var(--aicr-pressed);
+    border-color: var(--aicr-pressed);
+    font-weight: 600;
+}
+
+.block-aicourserecommender .aicr-rate[aria-pressed="true"] .aicr-rate-check {
+    display: inline;
+}
+
+.block-aicourserecommender .aicr-rate[aria-pressed="true"] .aicr-rate-icon {
+    display: none;
 }
 
 .block-aicourserecommender .aicr-question-label {
@@ -333,13 +441,13 @@
 }
 
 .block-aicourserecommender .aicr-skeleton {
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--aicr-border);
     border-radius: 0.5rem;
     padding: 0.75rem;
 }
 
 .block-aicourserecommender .aicr-skeleton > div {
-    background: #e9ecef;
+    background: var(--aicr-placeholder);
     border-radius: 0.25rem;
     margin-bottom: 0.5rem;
     height: 0.9rem;
@@ -358,11 +466,28 @@
     margin-top: 0.5rem;
 }
 
+/* The delete button stays apart from "Back to my recommendations", at the other end of the row. */
+.block-aicourserecommender .aicr-footer .aicr-delete {
+    margin-inline-start: auto;
+    padding-inline-start: 1.5rem;
+}
+
+/* The outcome of a request takes the focus after an action of the learner; it is not a control. */
+.block-aicourserecommender [tabindex="-1"]:focus {
+    outline: none;
+}
+
+.block-aicourserecommender .alert[tabindex="-1"]:focus-visible,
+.block-aicourserecommender .aicr-section-title:focus-visible {
+    outline: 2px dashed var(--aicr-accent-text);
+    outline-offset: 2px;
+}
+
 .block-aicourserecommender a:focus-visible,
 .block-aicourserecommender button:focus-visible,
 .aicr-pathpage a:focus-visible,
 .aicr-pathpage button:focus-visible {
-    outline: 3px solid #0f6cbf;
+    outline: 3px solid var(--aicr-accent-text);
     outline-offset: 2px;
 }
 
@@ -386,8 +511,8 @@
     flex: 0 0 2rem;
     height: 2rem;
     border-radius: 50%;
-    background: #0f6cbf;
-    color: #fff;
+    background: var(--aicr-accent);
+    color: var(--aicr-on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -435,7 +560,55 @@
     color: #6a737b;
 }
 
-/* Learning path form and management. */
+/* The status is always written as text; the colour only supports it and has to read on a dark surface too. */
+[data-bs-theme="dark"] .aicr-status-completed,
+[data-bs-theme="dark"] .aicr-status-enrolled {
+    color: #8fd18a;
+}
+
+[data-bs-theme="dark"] .aicr-status-inprogress,
+[data-bs-theme="dark"] .aicr-status-already {
+    color: #9ccbff;
+}
+
+[data-bs-theme="dark"] .aicr-status-unavailable {
+    color: #b4bcc4;
+}
+
+/* Learning path form and management. A wide table scrolls inside its own box, not the page. */
+.aicr-managepaths .aicr-tablewrap {
+    overflow-x: auto;
+}
+
+.aicr-managepaths .aicr-paths-table {
+    margin-bottom: 0;
+}
+
+.aicr-managepaths .aicr-paths-table .aicr-path-name {
+    font-weight: normal;
+    min-width: 12rem;
+    overflow-wrap: anywhere;
+}
+
+.aicr-managepaths .aicr-paths-table .aicr-path-actions a,
+.aicr-managepaths .aicr-paths-table .aicr-path-order a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    min-height: 2rem;
+}
+
+/* The fixed prompt in the settings page, folded. */
+.aicr-baseprompt summary {
+    cursor: pointer;
+    margin: 0.5rem 0;
+}
+
+.aicr-conditions-notice + h4,
+.aicr-datause {
+    margin-bottom: 0.5rem;
+}
 .aicr-course-order .aicr-order-name {
     flex: 1 1 auto;
 }
