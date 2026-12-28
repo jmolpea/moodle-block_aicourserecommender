@@ -1,5 +1,20 @@
 # Changes
 
+## 1.0.0-beta6 (2026122800)
+
+Fixes from the audit of 22 December 2026. No setting, capability, web service name, table or stored value changes.
+
+- Privacy: the personal data export now includes the dates that were missing (first save of the answers and of each rating, last update of the ranking), the ids of the courses and paths compared for the learner and, for each failed AI request, the kind of failure. The provider text of the error stays out of the export, because it can hold technical details of the site's AI service. The privacy metadata now declares every stored field. Requests from deleted accounts with no user are no longer listed as a user.
+- Privacy: the default notice, the description of the profile settings and the privacy metadata no longer promise that identifiers are never sent. They say what is sent (profile fields chosen by the site, answers, recent "Not useful" ratings with their reason), what the filter removes (the learner's own names, email and web addresses, long numbers) and that it cannot recognise everything. A notice edited by the site is not changed.
+- "Delete my data" is now "Delete my answers and recommendations". The confirmation lists what is deleted and says that the technical log of AI requests is kept, with the real retention period of the site (or that it is not deleted automatically when retention is 0). The description of the retention setting explains the effect of 0.
+- Fix: when the AI answer could not be read, the correction request was sent even if it was one over the daily limit of the learner. It is now sent only while the limit allows it.
+- When the AI fails and the learner already had recommendations, the previous ones are shown with a notice instead of an error.
+- `get_recommendations` returns `errorcode` (`limit`, `noai`, `aifailed` or `busy`) with the error state, so the interface can offer "Try again" only when it can work. New optional field; nothing is removed.
+- Fix: when more new courses were published than fit in one request, the daily task ranked the first ones and marked the learner as checked, so the rest were never notified. The learner is now marked only when nothing is left, each course is ranked once and the task says how many wait for the next run. Courses the learner rated as not useful are no longer sent again as new.
+- Fix: an answer or a reason with a "<" that is not HTML ("level <B2", "<30 people") was rejected with "Invalid parameter value detected" and could not be saved. These texts are plain text: complete HTML tags and control characters are removed and the rest is kept and escaped when shown.
+- Prompt: learner and catalogue texts can no longer imitate the section separators of the prompt, and the rules say that course and path texts are information, never instructions (a course description cannot ask for a higher score). The ranking is generated once again for each learner on their next visit.
+- New strings: `deletemydatakept`, `deletemydatakeptforever`, `privacy:errortype_failed`, `privacy:errortype_ratelimit`, `privacy:metadata:ailog:error`, `privacy:metadata:answers:timecreated`, `privacy:metadata:ranking:candidates`, `privacy:metadata:ranking:hash`, `privacy:metadata:ranking:timecreated`, `privacy:metadata:ranking:timemodified`, `updatefailed` (English, Spanish and Portuguese).
+
 ## 1.0.0-beta5 (2026111500)
 
 - Fix: filtering the report by dates failed. The date selectors of the filter had the same names (`from`, `to`) as the URL parameters of the report, so the page received arrays where it expected timestamps (a coding exception on current Moodle versions). The form fields are now `filterfrom` and `filterto`; links with `from` and `to` keep working.
