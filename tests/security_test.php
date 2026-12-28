@@ -228,8 +228,47 @@ final class security_test extends \advanced_testcase {
     }
 
     /**
-     * "Delete my answers and recommendations" keeps the AI request log, so the daily limit cannot be reset, and the
-     * learner is told what is kept with the real retention period.
+     * "Delete my answers and recommendations" also deletes the AI request log of the learner from before today, of
+     * every type of request. The requests of today stay until the button is used on a later day, and nobody else's
+     * log is touched.
+     */
+    public function test_delete_my_data_removes_the_request_log_from_before_today(): void {
+        global $DB;
+        $clock = $this->mock_clock_with_frozen(usergetmidnight(time()) + 12 * HOURSECS);
+        [$user] = $this->learner_with_ranking();
+        $other = $this->getDataGenerator()->create_user();
+        $userid = (int) $user->id;
+        $today = ai_client::get_today_start();
+        $this->assertSame(usergetmidnight($clock->time()), $today);
+        $add = static fn(int $owner, string $type, int $time): int => (int) $DB->insert_record(ai_client::LOG_TABLE, [
+            'userid' => $owner, 'calltype' => $type, 'success' => 0, 'error' => 'Provider error', 'timecreated' => $time]);
+        $lastnight = $add($userid, ai_client::CALL_RANKING, $today - 1);
+        $old = $add($userid, ai_client::CALL_INCREMENTAL, $today - 40 * DAYSECS);
+        $image = $add($userid, ai_client::CALL_IMAGE, $today - DAYSECS);
+        $firsttoday = $add($userid, ai_client::CALL_RANKING, $today);
+        $foreign = $add((int) $other->id, ai_client::CALL_RANKING, $today - DAYSECS);
+        $this->assertSame(2, ai_client::count_user_calls_today($userid));
+
+        $this->assertTrue(delete_my_data::execute()['success']);
+
+        foreach ([$lastnight, $old, $image] as $id) {
+            $this->assertFalse($DB->record_exists(ai_client::LOG_TABLE, ['id' => $id]));
+        }
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $firsttoday]));
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $foreign]), 'Log of another user.');
+        $this->assertSame(2, ai_client::count_user_calls_today($userid), 'The daily limit is not reset.');
+        $this->assertSame(2, $DB->count_records(ai_client::LOG_TABLE, ['userid' => $userid]));
+
+        // The next day the same button removes what was kept.
+        $clock->bump(DAYSECS);
+        $this->assertTrue(delete_my_data::execute()['success']);
+        $this->assertSame(0, $DB->count_records(ai_client::LOG_TABLE, ['userid' => $userid]));
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $foreign]));
+    }
+
+    /**
+     * "Delete my answers and recommendations" keeps the AI requests of today, so the daily limit cannot be reset, and
+     * the learner is told what is kept with the real retention period.
      */
     public function test_delete_my_data_keeps_the_request_log_and_says_so(): void {
         global $DB, $PAGE;

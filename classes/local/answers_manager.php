@@ -36,10 +36,11 @@ class answers_manager {
     public const MAX_HISTORY = 50;
 
     /**
-     * Deletes the answers, history, ranking, ratings and activity of a user (right to erasure from the block).
+     * Deletes the answers, history, ranking, ratings and activity of a user, and their AI request log from before
+     * today (right to erasure from the block).
      *
-     * The AI call log is kept: it is needed for the daily limit and the cost report, and it is removed by the
-     * retention task and the Privacy API.
+     * The requests made today are kept: the daily limit counts them, so deleting them would reset it. They are
+     * removed by the retention task, by a new use of this button on a later day or by the Privacy API.
      *
      * @param int $userid User id.
      * @return void
@@ -53,6 +54,11 @@ class answers_manager {
         ) {
             $DB->delete_records($table, ['userid' => $userid]);
         }
+        $DB->delete_records_select(
+            ai_client::LOG_TABLE,
+            'userid = :userid AND timecreated < :today',
+            ['userid' => $userid, 'today' => ai_client::get_today_start()]
+        );
         $transaction->allow_commit();
     }
 

@@ -245,6 +245,16 @@ class ai_client {
     }
 
     /**
+     * Start of the current day in the timezone of the current user. The daily limit counts the requests made since
+     * then, and the learner can delete from the block the requests made before.
+     *
+     * @return int Timestamp.
+     */
+    public static function get_today_start(): int {
+        return usergetmidnight(\core\di::get(\core\clock::class)->time());
+    }
+
+    /**
      * Number of ranking calls made by a user since the start of the current day (user timezone).
      *
      * @param int $userid User id.
@@ -252,11 +262,10 @@ class ai_client {
      */
     public static function count_user_calls_today(int $userid): int {
         global $DB;
-        $midnight = usergetmidnight(\core\di::get(\core\clock::class)->time());
         return $DB->count_records_select(self::LOG_TABLE, 'userid = :userid AND calltype = :calltype AND timecreated >= :since', [
             'userid' => $userid,
             'calltype' => self::CALL_RANKING,
-            'since' => $midnight,
+            'since' => self::get_today_start(),
         ]);
     }
 }

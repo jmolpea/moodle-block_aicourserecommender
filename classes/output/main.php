@@ -120,7 +120,7 @@ class main implements renderable, templatable {
             $consenttext = get_string('consenttextdefault', 'block_aicourserecommender');
         }
         $policyaccepted = $this->client->has_accepted_policy($this->userid);
-        // The delete button keeps the AI request log: the learner is told for how long, with the real period.
+        // The delete button keeps the AI requests made today: the learner is told for how long, with the real period.
         $retention = config::get_int('retentiondays');
         $deletekept = $retention > 0
             ? get_string('deletemydatakept', 'block_aicourserecommender', max(cleanup::MIN_DAYS, $retention))

@@ -23,7 +23,8 @@ use core_external\external_single_structure;
 use core_external\external_value;
 
 /**
- * Deletes the answers, consent, rankings, ratings and activity of the current user.
+ * Deletes the answers, consent, rankings, ratings and activity of the current user, and their AI request log from
+ * before today.
  *
  * @package    block_aicourserecommender
  * @copyright  2026 Pluginia <https://pluginia.es>
