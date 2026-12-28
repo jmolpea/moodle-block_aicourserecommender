@@ -72,9 +72,14 @@ class get_recommendations extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'status' => new external_value(PARAM_ALPHA, 'ok, noresults, error or questionnaire'),
+            'status' => new external_value(PARAM_ALPHA, 'ok, noresults, error, questionnaire or aipolicy'),
             'notice' => new external_value(PARAM_TEXT, 'Notice to show above the results'),
             'error' => new external_value(PARAM_TEXT, 'Error message when status is error'),
+            'errorcode' => new external_value(
+                PARAM_ALPHA,
+                'Cause when status is error: limit (daily limit, do not retry today), noai, aifailed or busy',
+                VALUE_OPTIONAL
+            ),
             'courses' => helper::course_cards(),
             'paths' => helper::path_cards(),
             'hasmorecourses' => new external_value(PARAM_BOOL, 'More courses in the stored ranking'),

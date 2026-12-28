@@ -270,6 +270,118 @@ final class ranking_manager_test extends \advanced_testcase {
         $this->assertSame(0, ai_client::count_user_calls_today((int) $this->user->id));
     }
 
+    /**
+     * Logs ranking requests already made today by the learner.
+     *
+     * @param int $count Number of requests.
+     * @return void
+     */
+    protected function log_ranking_calls(int $count): void {
+        global $DB;
+        for ($i = 0; $i < $count; $i++) {
+            $DB->insert_record(ai_client::LOG_TABLE, ['userid' => $this->user->id, 'calltype' => ai_client::CALL_RANKING,
+                'success' => 1, 'timecreated' => time()]);
+        }
+    }
+
+    /**
+     * The correction request counts: with one request left, an answer that cannot be read is not corrected.
+     */
+    public function test_correction_request_respects_the_daily_limit(): void {
+        $courses = $this->create_courses(1);
+        $valid = json_encode(['courses' => [['id' => (int) $courses[0]->id, 'score' => 70, 'reason' => 'Fits']]]);
+        set_config('dailylimit', 5, 'block_aicourserecommender');
+        $this->log_ranking_calls(4);
+
+        $this->ai->responses = ['Here you have: course 1', $valid];
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertCount(1, $this->ai->prompts, 'Only the request that was left is sent.');
+        $this->assertSame(5, ai_client::count_user_calls_today((int) $this->user->id));
+        $this->assertSame(ranking_manager::STATUS_ERROR, $result['status']);
+        $this->assertSame(ranking_manager::ERROR_LIMIT, $result['errorcode']);
+        $this->assertSame(get_string('errorlimitnoranking', 'block_aicourserecommender'), $result['error']);
+    }
+
+    /**
+     * With two requests left the correction is sent and the day ends exactly at the limit.
+     */
+    public function test_correction_request_is_sent_while_the_limit_allows_it(): void {
+        $courses = $this->create_courses(1);
+        $valid = json_encode(['courses' => [['id' => (int) $courses[0]->id, 'score' => 70, 'reason' => 'Fits']]]);
+        set_config('dailylimit', 5, 'block_aicourserecommender');
+        $this->log_ranking_calls(3);
+
+        $this->ai->responses = ['Here you have: course 1', $valid];
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertCount(2, $this->ai->prompts);
+        $this->assertSame(5, ai_client::count_user_calls_today((int) $this->user->id));
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame('', $result['errorcode']);
+    }
+
+    /**
+     * The daily task is outside the learner limit: its correction request is always sent.
+     */
+    public function test_incremental_correction_is_outside_the_daily_limit(): void {
+        $this->create_courses(1);
+        $manager = new ranking_manager();
+        $manager->get_recommendations((int) $this->user->id);
+        set_config('dailylimit', 1, 'block_aicourserecommender');
+        $new = $this->plugingenerator->create_candidate_course(['fullname' => 'New course']);
+        $this->ai->prompts = [];
+        $this->ai->responses = ['not json', json_encode(['courses' => [['id' => (int) $new->id, 'score' => 90,
+            'reason' => 'New']]])];
+        $ranked = $manager->rank_new_courses((int) $this->user->id, [(int) $new->id]);
+        $this->assertCount(2, $this->ai->prompts);
+        $this->assertSame([(int) $new->id], array_column($ranked, 'id'));
+        $this->assertSame(1, ai_client::count_user_calls_today((int) $this->user->id));
+    }
+
+    /**
+     * When the AI fails, a learner who already had recommendations keeps seeing them, with a notice.
+     */
+    public function test_ai_failure_shows_the_previous_ranking_with_a_notice(): void {
+        $courses = $this->create_courses(2);
+        $manager = new ranking_manager();
+        $manager->get_recommendations((int) $this->user->id);
+
+        $this->ai->responses = [false];
+        $result = $manager->get_recommendations((int) $this->user->id, true);
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(get_string('updatefailed', 'block_aicourserecommender'), $result['notice']);
+        $this->assertCount(2, $result['courses']);
+        $this->assertSame('', $result['errorcode']);
+
+        // The same when the answer cannot be read and the limit stops the correction.
+        set_config('dailylimit', 3, 'block_aicourserecommender');
+        $this->ai->responses = ['not json'];
+        $result = $manager->get_recommendations((int) $this->user->id, true);
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(get_string('limitreached', 'block_aicourserecommender'), $result['notice']);
+        $this->assertSame(3, ai_client::count_user_calls_today((int) $this->user->id));
+        $this->assertNotEmpty($courses);
+    }
+
+    /**
+     * Each error says its cause in a code, so the interface does not offer "Try again" when it cannot work.
+     */
+    public function test_error_codes(): void {
+        $this->create_courses(1);
+        $this->ai->responses = [false];
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::ERROR_AIFAILED, $result['errorcode']);
+
+        $this->ai->available = false;
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::ERROR_NOAI, $result['errorcode']);
+
+        $this->ai->available = true;
+        set_config('dailylimit', 1, 'block_aicourserecommender');
+        $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
+        $this->assertSame(ranking_manager::ERROR_LIMIT, $result['errorcode']);
+        $this->assertCount(1, $this->ai->prompts);
+    }
+
     public function test_no_candidates_no_call(): void {
         $result = (new ranking_manager())->get_recommendations((int) $this->user->id);
         $this->assertSame(ranking_manager::STATUS_NORESULTS, $result['status']);

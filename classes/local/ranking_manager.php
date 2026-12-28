@@ -44,11 +44,23 @@ class ranking_manager {
     /** @var int Seconds to wait for the ranking lock of a learner. */
     public const LOCK_TIMEOUT = 60;
 
+    /** @var string Error code: the daily limit of the learner is reached and there is no ranking to show. */
+    public const ERROR_LIMIT = 'limit';
+    /** @var string Error code: no AI provider offers text generation. */
+    public const ERROR_NOAI = 'noai';
+    /** @var string Error code: the AI failed or its answer could not be used. Trying again later may work. */
+    public const ERROR_AIFAILED = 'aifailed';
+    /** @var string Error code: another ranking of the same learner is being prepared. */
+    public const ERROR_BUSY = 'busy';
+
     /** @var candidate_finder Candidate finder. */
     protected candidate_finder $finder;
 
     /** @var ai_client AI client. */
     protected ai_client $client;
+
+    /** @var bool Whether the last ranking call stopped at the daily limit of the learner before the correction request. */
+    protected bool $limitreached = false;
 
     /**
      * Constructor.
@@ -88,13 +100,14 @@ class ranking_manager {
      *
      * @param int $userid User id.
      * @param bool $forcerefresh Ignore the stored ranking (still subject to the daily limit).
-     * @return array Result with status, notice, error, courses, paths, hasmorecourses, hasmorepaths.
+     * @return array Result with status, notice, error, errorcode, courses, paths, hasmorecourses, hasmorepaths.
      */
     public function get_recommendations(int $userid, bool $forcerefresh = false): array {
         $result = [
             'status' => self::STATUS_OK,
             'notice' => '',
             'error' => '',
+            'errorcode' => '',
             'courses' => [],
             'paths' => [],
             'hasmorecourses' => false,
@@ -116,6 +129,7 @@ class ranking_manager {
         if (!$lock) {
             $result['status'] = self::STATUS_ERROR;
             $result['error'] = get_string('errorbusy', 'block_aicourserecommender');
+            $result['errorcode'] = self::ERROR_BUSY;
             return $result;
         }
         try {
@@ -174,25 +188,40 @@ class ranking_manager {
             return null;
         }
         if (ai_client::count_user_calls_today($userid) >= config::get_int('dailylimit')) {
-            if (!$stored) {
-                $result['status'] = self::STATUS_ERROR;
-                $result['error'] = get_string('errorlimitnoranking', 'block_aicourserecommender');
-                return null;
-            }
-            $result['notice'] = get_string('limitreached', 'block_aicourserecommender');
-            return $stored;
+            return $this->fallback($stored, true, $result);
         }
         if (!$this->client->is_text_available()) {
             $result['status'] = self::STATUS_ERROR;
             $result['error'] = get_string('errornoai', 'block_aicourserecommender');
+            $result['errorcode'] = self::ERROR_NOAI;
             return null;
         }
         $ranking = $this->generate($userid, $inputs, ai_client::CALL_RANKING);
         if (!$ranking) {
-            $result['status'] = self::STATUS_ERROR;
-            $result['error'] = get_string('erroraifailed', 'block_aicourserecommender');
+            // The learner is not left without recommendations: the previous ranking is shown with a notice.
+            return $this->fallback($stored, $this->limitreached, $result);
         }
         return $ranking;
+    }
+
+    /**
+     * What to show when a new ranking could not be generated: the previous one with a notice, or an error.
+     *
+     * @param \stdClass|null $stored Previous ranking of the learner, if any.
+     * @param bool $limit Whether the cause is the daily limit of the learner (otherwise the AI failed).
+     * @param array $result Result being built; status, notice, error and errorcode are set here.
+     * @return \stdClass|null The previous ranking, or null when there is none.
+     */
+    protected function fallback(?\stdClass $stored, bool $limit, array &$result): ?\stdClass {
+        $component = 'block_aicourserecommender';
+        if ($stored) {
+            $result['notice'] = get_string($limit ? 'limitreached' : 'updatefailed', $component);
+            return $stored;
+        }
+        $result['status'] = self::STATUS_ERROR;
+        $result['error'] = get_string($limit ? 'errorlimitnoranking' : 'erroraifailed', $component);
+        $result['errorcode'] = $limit ? self::ERROR_LIMIT : self::ERROR_AIFAILED;
+        return null;
     }
 
     /**
@@ -411,6 +440,9 @@ class ranking_manager {
     /**
      * Sends the ranking prompt and validates the answer, retrying once with a correction prompt.
      *
+     * The correction is a second request of the same type: for a ranking asked by the learner it is only sent while
+     * the daily limit allows it, so a day never costs more requests than the limit says.
+     *
      * @param int $userid User id.
      * @param array $inputs Output of {@see build_inputs()}.
      * @param string $calltype Call type for the log.
@@ -429,6 +461,7 @@ class ranking_manager {
         $pathids = array_map(static fn($p) => (int) $p['id'], $inputs['paths']);
         $maxcourses = config::get_int('maxranked');
         $maxpaths = config::get_int('maxpaths');
+        $this->limitreached = false;
 
         $response = $this->client->generate_text($prompt, $userid, $calltype);
         if (!$response['success']) {
@@ -437,6 +470,13 @@ class ranking_manager {
         $parsed = response_parser::parse_ranking($response['text'], $courseids, $pathids, $maxcourses, $maxpaths);
         if ($parsed !== null) {
             return $parsed;
+        }
+        if (
+            $calltype === ai_client::CALL_RANKING
+                && ai_client::count_user_calls_today($userid) >= config::get_int('dailylimit')
+        ) {
+            $this->limitreached = true;
+            return null;
         }
         $retry = $this->client->generate_text(
             prompt_builder::build_correction_prompt($prompt, $response['text']),
@@ -452,11 +492,16 @@ class ranking_manager {
     /**
      * Ranks new candidate courses for a learner and merges them into the stored ranking (scheduled task).
      *
+     * The courses that were sent become known candidates, so they are not sent again. The check time of the ranking
+     * is the cut-off date used to find new courses: it only moves forward when no more new courses are waiting,
+     * otherwise the ones that did not fit in this request would never be ranked.
+     *
      * @param int $userid User id.
      * @param int[] $newcourseids New candidate course ids.
+     * @param bool $morewaiting Whether more new courses are waiting for the next run.
      * @return array[] New ranked items (id, score, reason) that were merged.
      */
-    public function rank_new_courses(int $userid, array $newcourseids): array {
+    public function rank_new_courses(int $userid, array $newcourseids, bool $morewaiting = false): array {
         global $DB;
         $stored = self::get_stored($userid);
         if (!$stored || !$newcourseids || !$this->client->is_text_available()) {
@@ -482,13 +527,17 @@ class ranking_manager {
             usort($ranked, static fn(array $a, array $b): int => $b['score'] <=> $a['score']);
 
             $candidates = json_decode((string) $stored->candidates, true) ?: [];
+            $progress = count(array_diff_key($inputs['coursehashes'], $candidates));
             foreach ($inputs['coursehashes'] as $id => $hash) {
                 $candidates[$id] = $hash;
             }
             ksort($candidates);
             $stored->courses = json_encode(array_slice($ranked, 0, config::get_int('maxranked')), JSON_UNESCAPED_UNICODE);
             $stored->candidates = json_encode((object) $candidates);
-            $stored->timemodified = \core\di::get(\core\clock::class)->time();
+            // Without progress the cut-off moves anyway: a batch that cannot be ranked must not block the learner.
+            if (!$morewaiting || $progress === 0) {
+                $stored->timemodified = \core\di::get(\core\clock::class)->time();
+            }
             $DB->update_record(self::TABLE, $stored);
             return $parsed['courses'];
         } finally {
