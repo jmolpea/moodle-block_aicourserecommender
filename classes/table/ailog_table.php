@@ -142,6 +142,11 @@ class ailog_table extends \table_sql {
      */
     public function col_error($row) {
         $error = (string) $row->error;
+        $clearedbefore = \core\di::get(\core\clock::class)->time() - \block_aicourserecommender\task\cleanup::ERROR_TEXT_DAYS * DAYSECS;
+        if ($error === '' && !$row->success && $row->timecreated < $clearedbefore) {
+            // The daily task cleared the text of the provider: say so instead of showing a failure with no cause.
+            $error = get_string('report_errorcleared', 'block_aicourserecommender', \block_aicourserecommender\task\cleanup::ERROR_TEXT_DAYS);
+        }
         return $this->is_downloading() ? self::spreadsheet_safe($error) : s(shorten_text($error, 120));
     }
 

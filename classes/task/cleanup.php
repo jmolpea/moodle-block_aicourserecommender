@@ -16,10 +16,13 @@
 
 namespace block_aicourserecommender\task;
 
+use block_aicourserecommender\local\ai_client;
 use block_aicourserecommender\local\config;
 
 /**
  * Deletes old personal data: activity, AI call log, answer history and expired rankings of inactive learners.
+ *
+ * It also clears the error text of old AI requests, whatever the retention period is.
  *
  * @package    block_aicourserecommender
  * @copyright  2026 Pluginia <https://pluginia.es>
@@ -28,6 +31,9 @@ use block_aicourserecommender\local\config;
 class cleanup extends \core\task\scheduled_task {
     /** @var int Minimum retention, so the daily limit and the report keep working. */
     public const MIN_DAYS = 30;
+
+    /** @var int Days after which the error text returned by the AI provider is cleared from the request log. */
+    public const ERROR_TEXT_DAYS = 30;
 
     /** @var string[] Tables cleaned, with the time field used. */
     public const TABLES = [
@@ -53,8 +59,31 @@ class cleanup extends \core\task\scheduled_task {
      * @return void
      */
     public function execute() {
+        $cleared = self::clear_error_texts();
+        mtrace("Error texts of the AI provider cleared: {$cleared}.");
         $deleted = self::run(config::get_int('retentiondays'));
         mtrace("Old records deleted: {$deleted}.");
+    }
+
+    /**
+     * Clears the error text of the AI requests made more than ERROR_TEXT_DAYS days ago.
+     *
+     * The text comes from the AI provider and can hold technical details of the site's AI service. It is useful to
+     * diagnose a recent failure and has no use later. The rest of the row (date, type, result, duration, tokens) is
+     * kept for as long as the retention period says. This does not depend on the retention setting: it also runs
+     * when retention is 0.
+     *
+     * @return int Number of requests whose error text was cleared.
+     */
+    public static function clear_error_texts(): int {
+        global $DB;
+        $before = \core\di::get(\core\clock::class)->time() - self::ERROR_TEXT_DAYS * DAYSECS;
+        $select = 'timecreated < :before AND ' . $DB->sql_isnotempty(ai_client::LOG_TABLE, 'error', true, true);
+        $count = $DB->count_records_select(ai_client::LOG_TABLE, $select, ['before' => $before]);
+        if ($count) {
+            $DB->set_field_select(ai_client::LOG_TABLE, 'error', '', $select, ['before' => $before]);
+        }
+        return $count;
     }
 
     /**

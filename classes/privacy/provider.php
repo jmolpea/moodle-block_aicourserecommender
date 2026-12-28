@@ -383,6 +383,10 @@ class provider implements
         if (!empty($log->success)) {
             return '';
         }
+        if (trim((string) $log->error) === '') {
+            // The text of the provider was cleared by the daily task: the kind of failure is no longer known.
+            return get_string('privacy:errortype_cleared', 'block_aicourserecommender');
+        }
         $category = ai_client::error_category((string) $log->error);
         return get_string('privacy:errortype_' . $category, 'block_aicourserecommender');
     }
