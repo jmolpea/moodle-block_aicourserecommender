@@ -127,4 +127,117 @@ final class notify_new_courses_test extends \advanced_testcase {
         // The second learner is not sent to the provider in this run.
         $this->assertSame(1, $DB->count_records(ai_client::LOG_TABLE, ['calltype' => ai_client::CALL_INCREMENTAL]));
     }
+
+    /**
+     * More new courses than fit in one request: the rest is ranked in the next runs, each course once.
+     */
+    public function test_new_courses_over_the_request_size_are_ranked_in_the_next_runs(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $ai = new fake_ai_client();
+        \core\di::set(ai_client::class, $ai);
+        $generator = $this->getDataGenerator()->get_plugin_generator('block_aicourserecommender');
+        set_config('maxcoursesperprompt', 2, 'block_aicourserecommender');
+        set_config('notifythreshold', 0, 'block_aicourserecommender');
+
+        $user = $this->getDataGenerator()->create_user(['lastaccess' => time()]);
+        \core_ai\manager::user_policy_accepted((int) $user->id, \context_system::instance()->id);
+        $generator->create_candidate_course(['fullname' => 'Old course']);
+        $generator->create_answers((int) $user->id);
+        $this->setUser($user);
+        (new ranking_manager())->get_recommendations((int) $user->id);
+        $this->setAdminUser();
+        $checked = time() - DAYSECS;
+        $DB->set_field(ranking_manager::TABLE, 'timemodified', $checked, []);
+
+        $new = [];
+        foreach (['New A', 'New B', 'New C'] as $name) {
+            $new[] = (int) $generator->create_candidate_course(['fullname' => $name])->id;
+        }
+        $clock = $this->mock_clock_with_frozen(time() + 10);
+        $sink = $this->redirectMessages();
+        $task = new notify_new_courses();
+        $this->expectOutputRegex('/1 new course\(s\) wait for the next run.*Learners processed: 1.*Learners processed: 1/s');
+
+        // First run: the first two courses. The learner is not marked as checked.
+        $task->execute();
+        $stored = ranking_manager::get_stored((int) $user->id);
+        $known = array_map('intval', array_keys(json_decode($stored->candidates, true)));
+        $this->assertContains($new[0], $known);
+        $this->assertContains($new[1], $known);
+        $this->assertNotContains($new[2], $known);
+        $this->assertEquals($checked, $stored->timemodified);
+        $this->assertCount(2, $sink->get_messages());
+
+        // Next day, nothing changed in the catalogue: the third course is ranked now.
+        $clock->bump(DAYSECS);
+        $task->execute();
+        $stored = ranking_manager::get_stored((int) $user->id);
+        $this->assertContains($new[2], array_map('intval', array_keys(json_decode($stored->candidates, true))));
+        $this->assertContains($new[2], array_column(json_decode($stored->courses, true), 'id'));
+        $this->assertEquals($clock->time(), $stored->timemodified);
+        $this->assertSame(2, $DB->count_records(ai_client::LOG_TABLE, ['calltype' => ai_client::CALL_INCREMENTAL]));
+
+        // One notification per course, none repeated.
+        $subjects = array_map(static fn($message) => $message->subject, $sink->get_messages());
+        $this->assertCount(3, $subjects);
+        $this->assertCount(3, array_unique($subjects));
+
+        // A third run has nothing to do.
+        $clock->bump(DAYSECS);
+        $this->assertSame([], $task->get_new_candidates((int) $user->id, ranking_manager::get_stored((int) $user->id)));
+    }
+
+    /**
+     * A failed request does not move the cut-off date: the same courses are tried again in the next run.
+     */
+    public function test_failed_request_keeps_the_new_courses_for_the_next_run(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $ai = new fake_ai_client();
+        \core\di::set(ai_client::class, $ai);
+        $generator = $this->getDataGenerator()->get_plugin_generator('block_aicourserecommender');
+        $user = $this->getDataGenerator()->create_user(['lastaccess' => time()]);
+        \core_ai\manager::user_policy_accepted((int) $user->id, \context_system::instance()->id);
+        $generator->create_candidate_course();
+        $generator->create_answers((int) $user->id);
+        $this->setUser($user);
+        (new ranking_manager())->get_recommendations((int) $user->id);
+        $this->setAdminUser();
+        $checked = time() - DAYSECS;
+        $DB->set_field(ranking_manager::TABLE, 'timemodified', $checked, []);
+        $new = (int) $generator->create_candidate_course()->id;
+
+        $ai->responses[] = false;
+        $task = new notify_new_courses();
+        $this->expectOutputRegex('/Learners processed: 1/');
+        $task->execute();
+        $stored = ranking_manager::get_stored((int) $user->id);
+        $this->assertEquals($checked, $stored->timemodified);
+        $this->assertSame([$new], $task->get_new_candidates((int) $user->id, $stored));
+    }
+
+    /**
+     * A course the learner rated as not useful is not sent again as new while it is hidden.
+     */
+    public function test_courses_rated_down_are_not_new_candidates(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $ai = new fake_ai_client();
+        \core\di::set(ai_client::class, $ai);
+        $generator = $this->getDataGenerator()->get_plugin_generator('block_aicourserecommender');
+        $user = $this->getDataGenerator()->create_user(['lastaccess' => time()]);
+        $generator->create_candidate_course();
+        $generator->create_answers((int) $user->id);
+        $this->setUser($user);
+        (new ranking_manager())->get_recommendations((int) $user->id);
+        $DB->set_field(ranking_manager::TABLE, 'timemodified', time() - DAYSECS, []);
+        $new = (int) $generator->create_candidate_course()->id;
+        $task = new notify_new_courses();
+        $stored = ranking_manager::get_stored((int) $user->id);
+        $this->assertSame([$new], $task->get_new_candidates((int) $user->id, $stored));
+
+        \block_aicourserecommender\local\feedback_manager::save((int) $user->id, 'course', $new, -1, 'No');
+        $this->assertSame([], $task->get_new_candidates((int) $user->id, $stored));
+    }
 }

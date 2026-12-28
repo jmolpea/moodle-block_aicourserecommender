@@ -20,6 +20,7 @@ use block_aicourserecommender\local\ai_client;
 use block_aicourserecommender\local\answers_manager;
 use block_aicourserecommender\local\candidate_finder;
 use block_aicourserecommender\local\config;
+use block_aicourserecommender\local\feedback_manager;
 use block_aicourserecommender\local\ranking_manager;
 
 /**
@@ -116,15 +117,22 @@ class notify_new_courses extends \core\task\scheduled_task {
         $previouslang = force_current_language($user->lang ?: get_config('core', 'lang'));
         try {
             $stored = ranking_manager::get_stored($userid);
-            $newids = $stored ? $this->find_new_candidates($userid, $stored) : [];
-            if (!$newids) {
+            $allnew = $stored ? $this->get_new_candidates($userid, $stored) : [];
+            if (!$allnew) {
                 $this->touch($userid);
                 return;
             }
+            // One request per learner and run. What does not fit waits for the next run: the learner is not marked
+            // as checked until every new course has been sent.
+            $newids = array_slice($allnew, 0, max(1, config::get_int('maxcoursesperprompt')));
+            $morewaiting = count($allnew) > count($newids);
             $manager = new ranking_manager();
             $failed = ['userid' => $userid, 'calltype' => ai_client::CALL_INCREMENTAL, 'success' => 0];
             $failedbefore = $DB->count_records(ai_client::LOG_TABLE, $failed);
-            $ranked = $manager->rank_new_courses($userid, $newids);
+            $ranked = $manager->rank_new_courses($userid, $newids, $morewaiting);
+            if ($morewaiting) {
+                mtrace("Learner {$userid}: " . (count($allnew) - count($newids)) . ' new course(s) wait for the next run.');
+            }
             if (!$ranked) {
                 // Only a request made right now for this learner tells that the provider limit was reached.
                 $this->ratelimited = $DB->count_records(ai_client::LOG_TABLE, $failed) > $failedbefore
@@ -152,20 +160,34 @@ class notify_new_courses extends \core\task\scheduled_task {
     }
 
     /**
-     * Candidate courses that were not candidates at the time of the stored ranking.
-     *
-     * A candidate is new when it was not sent in the last ranking and it was created, changed, or had an enrolment
-     * method opened or changed after the ranking was last checked.
+     * The new candidate courses sent in one request: the first ones of {@see get_new_candidates()}, up to the maximum
+     * number of courses per request.
      *
      * @param int $userid User id.
      * @param \stdClass $stored Stored ranking.
      * @return int[]
      */
     public function find_new_candidates(int $userid, \stdClass $stored): array {
+        return array_slice($this->get_new_candidates($userid, $stored), 0, max(1, config::get_int('maxcoursesperprompt')));
+    }
+
+    /**
+     * Every candidate course that was not a candidate at the time of the stored ranking, in a stable order (by id).
+     *
+     * A candidate is new when it was not sent in the last ranking and it was created, changed, or had an enrolment
+     * method opened or changed after the ranking was last checked. Courses the learner rated as not useful are left
+     * out while they are hidden: they are not ranked, so they would stay "new" for ever.
+     *
+     * @param int $userid User id.
+     * @param \stdClass $stored Stored ranking.
+     * @return int[]
+     */
+    public function get_new_candidates(int $userid, \stdClass $stored): array {
         global $DB;
         $known = json_decode((string) $stored->candidates, true) ?: [];
         $candidates = array_keys((new candidate_finder())->get_candidates($userid));
-        $unknown = array_values(array_diff($candidates, array_map('intval', array_keys($known))));
+        $unknown = array_diff($candidates, array_map('intval', array_keys($known)));
+        $unknown = array_values(array_diff($unknown, feedback_manager::get_excluded_ids($userid, 'course')));
         if (!$unknown) {
             return [];
         }
@@ -185,7 +207,8 @@ class notify_new_courses extends \core\task\scheduled_task {
                                                OR (e.enrolstartdate > :since4 AND e.enrolstartdate <= :now))))";
             $new = array_merge($new, array_map('intval', $DB->get_fieldset_sql($sql, $params)));
         }
-        return array_slice($new, 0, config::get_int('maxcoursesperprompt'));
+        sort($new, SORT_NUMERIC);
+        return $new;
     }
 
     /**
