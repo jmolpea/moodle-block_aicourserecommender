@@ -20,7 +20,7 @@
     List of learning paths with their actions.
 
     Context variables required for this template:
-    * paths - Paths with urls
+    * paths - Paths with urls and the label of each action, which names the path
     * haspaths - Whether there are paths
     * addurl, reporturl, canreport, settingsurl, cansettings, manualurl
 
@@ -32,7 +32,9 @@
         "paths": [{
             "id": 1, "name": "Leadership", "visible": true, "coursecount": 3, "viewurl": "https://example.com/v",
             "editurl": "https://example.com/e", "hideurl": "https://example.com/h", "showurl": "https://example.com/s",
-            "deleteurl": "https://example.com/d", "upurl": "", "downurl": "https://example.com/down"
+            "deleteurl": "https://example.com/d", "upurl": "", "downurl": "https://example.com/down",
+            "editlabel": "Edit Leadership", "hidelabel": "Hide Leadership", "showlabel": "Show Leadership",
+            "deletelabel": "Delete Leadership", "uplabel": "Move Leadership up", "downlabel": "Move Leadership down"
         }]
     }
 }}
@@ -44,6 +46,7 @@
         <a href="{{manualurl}}" class="btn btn-link" target="_blank" rel="noopener">{{#str}} manuallink, block_aicourserecommender {{/str}}</a>
     </div>
     {{#haspaths}}
+    <div class="aicr-tablewrap">
     <table class="table generaltable aicr-paths-table">
         <caption class="aicr-sr">{{#str}} learningpaths, block_aicourserecommender {{/str}}</caption>
         <thead>
@@ -58,23 +61,24 @@
         <tbody>
             {{#paths}}
             <tr class="{{^visible}}dimmed_text{{/visible}}">
-                <td class="text-nowrap">
-                    {{#upurl}}<a href="{{upurl}}" title="{{#str}} moveup {{/str}}">{{#pix}} t/up, core, {{#str}} moveup {{/str}} {{/pix}}</a>{{/upurl}}
-                    {{#downurl}}<a href="{{downurl}}" title="{{#str}} movedown {{/str}}">{{#pix}} t/down, core, {{#str}} movedown {{/str}} {{/pix}}</a>{{/downurl}}
+                <td class="text-nowrap aicr-path-order">
+                    {{#upurl}}<a href="{{upurl}}">{{#pix}} t/up, core, {{uplabel}} {{/pix}}</a>{{/upurl}}
+                    {{#downurl}}<a href="{{downurl}}">{{#pix}} t/down, core, {{downlabel}} {{/pix}}</a>{{/downurl}}
                 </td>
-                <td><a href="{{viewurl}}">{{{name}}}</a></td>
+                <th scope="row" class="aicr-path-name"><a href="{{viewurl}}">{{{name}}}</a></th>
                 <td>{{coursecount}}</td>
                 <td>{{#visible}}{{#str}} yes {{/str}}{{/visible}}{{^visible}}{{#str}} no {{/str}}{{/visible}}</td>
-                <td class="text-nowrap">
-                    <a href="{{editurl}}">{{#pix}} t/edit, core, {{#str}} edit {{/str}} {{/pix}}</a>
-                    {{#visible}}<a href="{{hideurl}}">{{#pix}} t/hide, core, {{#str}} hide {{/str}} {{/pix}}</a>{{/visible}}
-                    {{^visible}}<a href="{{showurl}}">{{#pix}} t/show, core, {{#str}} show {{/str}} {{/pix}}</a>{{/visible}}
-                    <a href="{{deleteurl}}">{{#pix}} t/delete, core, {{#str}} delete {{/str}} {{/pix}}</a>
+                <td class="text-nowrap aicr-path-actions">
+                    <a href="{{editurl}}">{{#pix}} t/edit, core, {{editlabel}} {{/pix}}</a>
+                    {{#visible}}<a href="{{hideurl}}">{{#pix}} t/hide, core, {{hidelabel}} {{/pix}}</a>{{/visible}}
+                    {{^visible}}<a href="{{showurl}}">{{#pix}} t/show, core, {{showlabel}} {{/pix}}</a>{{/visible}}
+                    <a href="{{deleteurl}}">{{#pix}} t/delete, core, {{deletelabel}} {{/pix}}</a>
                 </td>
             </tr>
             {{/paths}}
         </tbody>
     </table>
+    </div>
     {{/haspaths}}
     {{^haspaths}}
     <p>{{#str}} nopaths, block_aicourserecommender {{/str}}</p>

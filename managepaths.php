@@ -84,9 +84,18 @@ $rows = [];
 foreach ($paths as $index => $path) {
     $actionurl = static fn(string $name): string =>
         (new moodle_url($url, ['action' => $name, 'id' => $path->id, 'sesskey' => sesskey()]))->out(false);
+    $name = path_manager::format_name($path);
+    // Each action link says what it does and to which path: a list of identical "Edit" links cannot be told apart.
+    $plainname = html_entity_decode(strip_tags($name), ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $rows[] = [
         'id' => (int) $path->id,
-        'name' => path_manager::format_name($path),
+        'name' => $name,
+        'editlabel' => get_string('editpath_a', $component, $plainname),
+        'hidelabel' => get_string('hidepath_a', $component, $plainname),
+        'showlabel' => get_string('showpath_a', $component, $plainname),
+        'deletelabel' => get_string('deletepath_a', $component, $plainname),
+        'uplabel' => get_string('moveup_a', $component, $plainname),
+        'downlabel' => get_string('movedown_a', $component, $plainname),
         'visible' => (bool) $path->visible,
         'coursecount' => count($courses[$path->id] ?? []),
         'viewurl' => (new moodle_url('/blocks/aicourserecommender/path.php', ['id' => $path->id]))->out(false),
