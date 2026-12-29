@@ -230,7 +230,8 @@ class ranking_manager {
      * What to show when a new ranking could not be generated.
      *
      * In this order: the previous ranking of the AI with a notice; when there is none and the setting is on, a list
-     * made without AI with a notice that says so; otherwise the error.
+     * made without AI with a notice that says so; otherwise the error. With the setting on, a previous ranking in
+     * which nothing can be shown any more counts as none, as long as the list without AI has something to show.
      *
      * @param int $userid User id.
      * @param array $inputs Output of {@see build_inputs()}.
@@ -242,22 +243,45 @@ class ranking_manager {
     protected function fallback(int $userid, array $inputs, ?\stdClass $stored, string $cause, array &$result): ?\stdClass {
         $component = 'block_aicourserecommender';
         $limit = $cause === self::ERROR_LIMIT;
+        $uselocal = (bool) config::get_int('localfallback');
         // A list made without AI is not "your previous recommendations": it is made again or not shown at all.
-        if ($stored && !self::is_local($stored)) {
+        $previous = $stored && !self::is_local($stored) ? $stored : null;
+        if ($previous && (!$uselocal || $this->has_items_to_show($previous, $inputs))) {
             $result['notice'] = get_string($limit ? 'limitreached' : 'updatefailed', $component);
-            return $stored;
+            return $previous;
         }
-        if (config::get_int('localfallback')) {
+        if ($uselocal) {
             $local = $this->store_local($userid, $inputs, $stored);
             if ($local) {
                 $result['notice'] = get_string($limit ? 'localnotice_limit' : 'localnotice_failed', $component);
                 return $local;
             }
         }
+        if ($previous) {
+            // Nothing to show in the previous ranking and no course shares a word: as before, "no results".
+            $result['notice'] = get_string($limit ? 'limitreached' : 'updatefailed', $component);
+            return $previous;
+        }
         $result['status'] = self::STATUS_ERROR;
         $result['error'] = get_string($limit ? 'errorlimitnoranking' : 'erroraifailed', $component);
         $result['errorcode'] = $cause;
         return null;
+    }
+
+    /**
+     * Whether a stored ranking still has a course or a path that can be shown to the learner now.
+     *
+     * @param \stdClass $ranking Stored ranking record.
+     * @param array $inputs Output of {@see build_inputs()}.
+     * @return bool
+     */
+    protected function has_items_to_show(\stdClass $ranking, array $inputs): bool {
+        $courses = json_decode((string) $ranking->courses, true) ?: [];
+        if ($this->filter_items($courses, $inputs['candidateids'], $inputs['excludedcourses'])) {
+            return true;
+        }
+        $paths = json_decode((string) $ranking->paths, true) ?: [];
+        return (bool) $this->filter_items($paths, array_keys($inputs['candidatepaths']), $inputs['excludedpaths']);
     }
 
     /**
@@ -272,7 +296,8 @@ class ranking_manager {
      *
      * @param int $userid User id.
      * @param array $inputs Output of {@see build_inputs()}.
-     * @param \stdClass|null $stored Stored list made without AI that is replaced, if any.
+     * @param \stdClass|null $stored Stored list of the learner, which the new one replaces: a list made without
+     *                                AI, or a ranking of the AI in which nothing can be shown any more.
      * @return \stdClass|null Stored record, or null when no course shares a word with the answers.
      */
     protected function store_local(int $userid, array $inputs, ?\stdClass $stored): ?\stdClass {

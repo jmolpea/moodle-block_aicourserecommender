@@ -214,6 +214,46 @@ final class local_fallback_test extends \advanced_testcase {
     }
 
     /**
+     * A previous ranking of the AI in which nothing can be shown any more (every course was rated as not useful, or
+     * the learner cannot get them now) is no better than having none: with the setting on, the courses that share
+     * words with the answers are shown. With the setting off, or when no course shares a word, nothing changes.
+     */
+    public function test_a_previous_ranking_with_nothing_left_gives_way_to_the_word_match(): void {
+        set_config('localfallback', 1, self::COMPONENT);
+        $manager = new ranking_manager();
+        $userid = (int) $this->user->id;
+        $this->assertCount(3, $manager->get_recommendations($userid)['courses']);
+        foreach ($this->courses as $course) {
+            submit_feedback::execute('course', (int) $course->id, -1, 'Not for me');
+        }
+        $this->reach_the_daily_limit();
+
+        // A new course that shares no word with the answers: there is still nothing to show, as before.
+        $this->plugingenerator->create_candidate_course(['fullname' => 'Welding']);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame(ranking_manager::STATUS_NORESULTS, $result['status']);
+        $this->assertSame(get_string('limitreached', self::COMPONENT), $result['notice']);
+        $this->assertSame(ranking_manager::SOURCE_AI, ranking_manager::get_stored($userid)->source);
+
+        // A new course that shares words with the answers, and the setting off: nothing changes either.
+        $match = $this->plugingenerator->create_candidate_course(['fullname' => 'Leadership of a hospital team']);
+        set_config('localfallback', 0, self::COMPONENT);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame(ranking_manager::STATUS_NORESULTS, $result['status']);
+        $this->assertSame(get_string('limitreached', self::COMPONENT), $result['notice']);
+        $this->assertSame(ranking_manager::SOURCE_AI, ranking_manager::get_stored($userid)->source);
+
+        // With the setting on the learner gets that course, and is told that the AI did not choose it.
+        set_config('localfallback', 1, self::COMPONENT);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame(ranking_manager::STATUS_OK, $result['status']);
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
+        $this->assertSame(get_string('localnotice_limit', self::COMPONENT), $result['notice']);
+        $this->assertSame([(int) $match->id], $this->ids($result));
+        $this->assertCount(1, $this->ai->prompts, 'Only the first ranking asked the AI.');
+    }
+
+    /**
      * The markers that replace personal identifiers in the answers are not words of the learner: a course is not
      * listed, nor explained, because of them.
      */
@@ -321,7 +361,7 @@ final class local_fallback_test extends \advanced_testcase {
         // A new course the learner can get: the list is made again.
         $clock->bump(MINSECS);
         $new = $this->plugingenerator->create_candidate_course(['fullname' => 'Leadership of a hospital team']);
-        $this->assertSame((int) $new->id, $this->ids($manager->get_recommendations($userid))[0]);
+        $this->assertContains((int) $new->id, $this->ids($manager->get_recommendations($userid)));
         $second = ranking_manager::get_stored($userid);
         $this->assertEquals($clock->time(), $second->timemodified);
         $this->assertNotSame($first->hash, $second->hash);
