@@ -26,6 +26,9 @@ namespace block_aicourserecommender\local;
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class profile_collector {
+    /** @var string[] Markers written by {@see redact()} in place of what it removes. */
+    public const PLACEHOLDERS = ['[email]', '[link]', '[number]', '[name]'];
+
     /** @var int Maximum length of each profile field. */
     public const MAX_FIELD_LENGTH = 500;
 
@@ -98,6 +101,17 @@ class profile_collector {
     }
 
     /**
+     * Text without the markers that {@see redact()} writes. The markers tell the AI that something was removed;
+     * they are not words of the learner, so nothing that compares words may count them.
+     *
+     * @param string $text Text already redacted.
+     * @return string
+     */
+    public static function strip_placeholders(string $text): string {
+        return trim((string) preg_replace('/\s+/u', ' ', str_replace(self::PLACEHOLDERS, ' ', $text)));
+    }
+
+    /**
      * Removes personal identifiers from free text before it is sent to the AI: email addresses, web addresses,
      * phone-like numbers and the names, username and email of the user.
      *
@@ -106,6 +120,7 @@ class profile_collector {
      * @return string
      */
     public static function redact(string $text, ?\stdClass $user = null): string {
+        // Any change of these markers has to reach PLACEHOLDERS too.
         if ($text === '') {
             return '';
         }

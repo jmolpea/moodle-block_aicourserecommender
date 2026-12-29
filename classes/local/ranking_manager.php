@@ -275,7 +275,12 @@ class ranking_manager {
     protected function store_local(int $userid, array $inputs, ?\stdClass $stored): ?\stdClass {
         global $DB;
         $courseids = array_values(array_diff($inputs['candidateids'], $inputs['excludedcourses']));
-        $matches = keyword_ranker::rank($courseids, array_column($inputs['answers'], 'answer'), config::get_int('maxranked'));
+        // The answers come without personal identifiers; the markers left in their place are not words of the learner.
+        $answers = array_map(
+            [profile_collector::class, 'strip_placeholders'],
+            array_column($inputs['answers'], 'answer')
+        );
+        $matches = keyword_ranker::rank($courseids, $answers, config::get_int('maxranked'));
         if (!$matches) {
             return null;
         }

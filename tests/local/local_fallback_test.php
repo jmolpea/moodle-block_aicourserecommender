@@ -214,6 +214,37 @@ final class local_fallback_test extends \advanced_testcase {
     }
 
     /**
+     * The markers that replace personal identifiers in the answers are not words of the learner: a course is not
+     * listed, nor explained, because of them.
+     */
+    public function test_markers_of_removed_identifiers_are_not_shared_words(): void {
+        global $DB;
+        set_config('localfallback', 1, self::COMPONENT);
+        $userid = (int) $this->user->id;
+        $DB->set_field('user', 'firstname', 'Marisol', ['id' => $userid]);
+        $this->plugingenerator->create_answers($userid, [
+            1 => 'I am Marisol, mail marisol@example.com, see https://example.com/cv or phone 612 345 678',
+        ]);
+        $bymarkers = $this->plugingenerator->create_candidate_course(['fullname' => 'Email, link, number and name',
+            'summary' => 'Name your number: email and link.']);
+        $byword = $this->plugingenerator->create_candidate_course(['fullname' => 'Phone support']);
+        $this->reach_the_daily_limit();
+        $this->assertSame(
+            'I am [name], mail [email], see [link] or phone [number]',
+            (new ranking_manager())->build_inputs($userid)['answers'][0]['answer']
+        );
+        $this->assertSame('I am , mail , see or phone', profile_collector::strip_placeholders(
+            'I am [name], mail [email], see [link] or phone [number]'
+        ));
+
+        $result = (new ranking_manager())->get_recommendations($userid);
+
+        $this->assertSame([(int) $byword->id], $this->ids($result));
+        $this->assertNotContains((int) $bymarkers->id, $this->ids($result));
+        $this->assertSame(get_string('localreason', self::COMPONENT, 'phone'), $result['courses'][0]['reason']);
+    }
+
+    /**
      * When no course shares a word with the answers there is nothing honest to show: the error stays.
      */
     public function test_no_shared_word_keeps_the_error(): void {
