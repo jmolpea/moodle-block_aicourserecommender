@@ -97,7 +97,7 @@ Sent to the AI provider through `core_ai`: the selected profile fields, the answ
 
 Before anything is sent, email addresses, phone-like numbers, links and the learner's own names are removed from the free text (profile description, answers and rating reasons).
 
-Stored by the plugin: answers and their history (last 50 versions), consent date, the last ranking, ratings, impressions and clicks, and a log of AI requests. A daily task deletes records older than the retention period (365 days by default). Learners can delete their answers, consent, ranking, ratings and activity at any time with **Delete my data** in the block. Everything is included in the Privacy API export and deletion, and removed when a user is deleted.
+Stored by the plugin: answers and their history (last 50 versions), consent date, the last ranking, ratings, impressions and clicks, and a log of AI requests. A daily task deletes records older than the retention period (365 days by default). Learners can delete their answers, consent, ranking, ratings, activity and their AI request log from more than 24 hours ago at any time with **Delete my answers and recommendations** in the block; the requests of the last 24 hours are kept for the daily limit. Everything is included in the Privacy API export and deletion, and removed when a user is deleted.
 
 Security: the AI usage policy is enforced on the server, one ranking runs at a time per learner, ratings and clicks are only accepted for items actually recommended, hidden courses never reach the prompts, AI explanations are plain text without links, and report downloads are protected against spreadsheet formula injection. Details in [docs/DECISIONS.md](docs/DECISIONS.md).
 
