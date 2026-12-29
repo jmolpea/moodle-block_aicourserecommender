@@ -228,46 +228,89 @@ final class security_test extends \advanced_testcase {
     }
 
     /**
-     * "Delete my answers and recommendations" also deletes the AI request log of the learner from before today, of
-     * every type of request. The requests of today stay until the button is used on a later day, and nobody else's
-     * log is touched.
+     * "Delete my answers and recommendations" also deletes the AI request log of the learner from more than 24 hours
+     * ago, of every type of request. The requests of the last 24 hours stay until the button is used again later, and
+     * nobody else's log is touched.
      */
-    public function test_delete_my_data_removes_the_request_log_from_before_today(): void {
+    public function test_delete_my_data_removes_the_request_log_from_more_than_a_day_ago(): void {
         global $DB;
         $clock = $this->mock_clock_with_frozen(usergetmidnight(time()) + 12 * HOURSECS);
         [$user] = $this->learner_with_ranking();
         $other = $this->getDataGenerator()->create_user();
         $userid = (int) $user->id;
+        $now = $clock->time();
         $today = ai_client::get_today_start();
-        $this->assertSame(usergetmidnight($clock->time()), $today);
+        $this->assertSame(usergetmidnight($now), $today);
+        $this->assertSame($now - DAYSECS, answers_manager::get_log_delete_before());
         $add = static fn(int $owner, string $type, int $time): int => (int) $DB->insert_record(ai_client::LOG_TABLE, [
             'userid' => $owner, 'calltype' => $type, 'success' => 0, 'error' => 'Provider error', 'timecreated' => $time]);
-        $lastnight = $add($userid, ai_client::CALL_RANKING, $today - 1);
-        $old = $add($userid, ai_client::CALL_INCREMENTAL, $today - 40 * DAYSECS);
-        $image = $add($userid, ai_client::CALL_IMAGE, $today - DAYSECS);
+        $overaday = $add($userid, ai_client::CALL_RANKING, $now - DAYSECS - 1);
+        $old = $add($userid, ai_client::CALL_INCREMENTAL, $now - 40 * DAYSECS);
+        $image = $add($userid, ai_client::CALL_IMAGE, $now - 2 * DAYSECS);
+        // Yesterday, but less than 24 hours ago: it is kept, although it no longer counts for the limit of today.
+        $lastnight = $add($userid, ai_client::CALL_RANKING, $now - 23 * HOURSECS);
         $firsttoday = $add($userid, ai_client::CALL_RANKING, $today);
-        $foreign = $add((int) $other->id, ai_client::CALL_RANKING, $today - DAYSECS);
+        $foreign = $add((int) $other->id, ai_client::CALL_RANKING, $now - 2 * DAYSECS);
         $this->assertSame(2, ai_client::count_user_calls_today($userid));
 
         $this->assertTrue(delete_my_data::execute()['success']);
 
-        foreach ([$lastnight, $old, $image] as $id) {
+        foreach ([$overaday, $old, $image] as $id) {
             $this->assertFalse($DB->record_exists(ai_client::LOG_TABLE, ['id' => $id]));
         }
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $lastnight]), 'Less than 24 hours ago.');
         $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $firsttoday]));
         $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $foreign]), 'Log of another user.');
         $this->assertSame(2, ai_client::count_user_calls_today($userid), 'The daily limit is not reset.');
-        $this->assertSame(2, $DB->count_records(ai_client::LOG_TABLE, ['userid' => $userid]));
+        $this->assertSame(3, $DB->count_records(ai_client::LOG_TABLE, ['userid' => $userid]));
 
-        // The next day the same button removes what was kept.
-        $clock->bump(DAYSECS);
+        // More than 24 hours later the same button removes what was kept.
+        $clock->bump(DAYSECS + 1);
         $this->assertTrue(delete_my_data::execute()['success']);
         $this->assertSame(0, $DB->count_records(ai_client::LOG_TABLE, ['userid' => $userid]));
         $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $foreign]));
     }
 
     /**
-     * "Delete my answers and recommendations" keeps the AI requests of today, so the daily limit cannot be reset, and
+     * "Today" starts at midnight in the timezone of the profile, and the learner can change it. Changing it and
+     * using the delete button does not remove the requests that count for the daily limit: the last 24 hours are
+     * always kept. When the daily limit starts again is not changed.
+     */
+    public function test_delete_my_data_keeps_the_last_day_whatever_the_timezone(): void {
+        global $DB, $USER;
+        $now = strtotime('2026-06-15 04:00:00 UTC');
+        $clock = $this->mock_clock_with_frozen($now);
+        [$user] = $this->learner_with_ranking();
+        $userid = (int) $user->id;
+
+        // Noon for the learner: today started 12 hours ago, and a request was made 5 hours ago.
+        $USER->timezone = 'Australia/Perth';
+        $earlier = (int) $DB->insert_record(ai_client::LOG_TABLE, ['userid' => $userid,
+            'calltype' => ai_client::CALL_RANKING, 'success' => 1, 'timecreated' => $now - 5 * HOURSECS]);
+        $this->assertSame($now - 12 * HOURSECS, ai_client::get_today_start());
+        $this->assertSame(2, ai_client::count_user_calls_today($userid));
+
+        // The learner moves the profile to a timezone where today has just started, and deletes.
+        $USER->timezone = 'America/Sao_Paulo';
+        $this->assertSame($now - HOURSECS, ai_client::get_today_start());
+        $this->assertSame($now - DAYSECS, answers_manager::get_log_delete_before());
+        $this->assertTrue(delete_my_data::execute()['success']);
+        $this->assertTrue($DB->record_exists(ai_client::LOG_TABLE, ['id' => $earlier]));
+
+        // Back in the first timezone the limit counts the same requests as before.
+        $USER->timezone = 'Australia/Perth';
+        $this->assertSame(2, ai_client::count_user_calls_today($userid));
+
+        // A day with a clock change lasts 25 hours: late that day, everything since its midnight is kept.
+        $USER->timezone = 'Europe/Madrid';
+        $clock->set_to(strtotime('2026-10-25 22:30:00 UTC'));
+        $midnight = strtotime('2026-10-24 22:00:00 UTC');
+        $this->assertSame($midnight, ai_client::get_today_start());
+        $this->assertSame($midnight, answers_manager::get_log_delete_before());
+    }
+
+    /**
+     * "Delete my answers and recommendations" keeps the recent AI requests, so the daily limit cannot be reset, and
      * the learner is told what is kept with the real retention period.
      */
     public function test_delete_my_data_keeps_the_request_log_and_says_so(): void {

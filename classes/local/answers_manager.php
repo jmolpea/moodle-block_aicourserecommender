@@ -35,12 +35,15 @@ class answers_manager {
     /** @var int Versions of the answers kept per learner. */
     public const MAX_HISTORY = 50;
 
+    /** @var int The delete button always keeps the AI requests made in this last period, in seconds (24 hours). */
+    public const LOG_KEPT_SECONDS = 86400;
+
     /**
-     * Deletes the answers, history, ranking, ratings and activity of a user, and their AI request log from before
-     * today (right to erasure from the block).
+     * Deletes the answers, history, ranking, ratings and activity of a user, and their AI request log from more
+     * than 24 hours ago (right to erasure from the block).
      *
-     * The requests made today are kept: the daily limit counts them, so deleting them would reset it. They are
-     * removed by the retention task, by a new use of this button on a later day or by the Privacy API.
+     * The requests of the last 24 hours are kept: the daily limit counts the ones made today, so deleting them
+     * would reset it. They are removed by the retention task, by a new use of this button later or by the Privacy API.
      *
      * @param int $userid User id.
      * @return void
@@ -56,10 +59,25 @@ class answers_manager {
         }
         $DB->delete_records_select(
             ai_client::LOG_TABLE,
-            'userid = :userid AND timecreated < :today',
-            ['userid' => $userid, 'today' => ai_client::get_today_start()]
+            'userid = :userid AND timecreated < :before',
+            ['userid' => $userid, 'before' => self::get_log_delete_before()]
         );
         $transaction->allow_commit();
+    }
+
+    /**
+     * The delete button removes the AI requests of the learner made before this moment.
+     *
+     * "Today" starts at midnight in the timezone of the profile, which the learner can change: with that boundary
+     * alone, changing it and using the button would remove requests that still count for the daily limit, and leave
+     * no trace of them. So the requests of the last 24 hours are always kept, whatever the timezone says; when the
+     * day started earlier than that (a day with a clock change), the start of the day is the boundary.
+     *
+     * @return int Timestamp.
+     */
+    public static function get_log_delete_before(): int {
+        $now = \core\di::get(\core\clock::class)->time();
+        return min(ai_client::get_today_start(), $now - self::LOG_KEPT_SECONDS);
     }
 
     /**

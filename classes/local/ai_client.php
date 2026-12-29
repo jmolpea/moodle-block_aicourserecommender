@@ -246,7 +246,7 @@ class ai_client {
 
     /**
      * Start of the current day in the timezone of the current user. The daily limit counts the requests made since
-     * then, and the learner can delete from the block the requests made before.
+     * then. What the learner can delete from the block: {@see answers_manager::get_log_delete_before()}.
      *
      * @return int Timestamp.
      */

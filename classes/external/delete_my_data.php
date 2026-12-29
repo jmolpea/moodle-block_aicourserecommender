@@ -24,7 +24,7 @@ use core_external\external_value;
 
 /**
  * Deletes the answers, consent, rankings, ratings and activity of the current user, and their AI request log from
- * before today.
+ * more than 24 hours ago.
  *
  * @package    block_aicourserecommender
  * @copyright  2026 Pluginia <https://pluginia.es>
