@@ -414,6 +414,37 @@ final class ranking_manager_test extends \advanced_testcase {
         $this->assertContains((int) $match->id, array_column($inputs['courses'], 'id'));
     }
 
+    /**
+     * The markers that replace personal identifiers in the answers are not words of the learner: in a large
+     * catalogue, a course is not sent to the AI because its texts say "name", "email", "link" or "number".
+     */
+    public function test_prefilter_does_not_count_the_markers_of_removed_identifiers(): void {
+        $userid = (int) $this->user->id;
+        $this->plugingenerator->create_answers($userid, [
+            1 => 'I am Secretname, mail secret@example.com, see https://example.com/cv or phone 612 345 678. ' .
+                'Interested in leadership',
+        ]);
+        $mailandlink = $this->plugingenerator->create_candidate_course(['fullname' => 'Email and link etiquette']);
+        $nameandnumber = $this->plugingenerator->create_candidate_course(['fullname' => 'Name and number theory']);
+        $match = $this->plugingenerator->create_candidate_course(['fullname' => 'Leadership basics']);
+        $newest = $this->create_courses(2)[1];
+        set_config('maxcoursesperprompt', 2, 'block_aicourserecommender');
+
+        $inputs = (new ranking_manager())->build_inputs($userid);
+
+        // The AI still gets the answer with the markers; only the choice of courses ignores them.
+        $this->assertStringContainsString(
+            'I am [name], mail [email], see [link] or phone [number]',
+            $inputs['answers'][0]['answer']
+        );
+        $ids = array_column($inputs['courses'], 'id');
+        sort($ids);
+        // The course that shares a real word, and the newest of the others; not the two that only share markers.
+        $this->assertSame([(int) $match->id, (int) $newest->id], $ids);
+        $this->assertNotContains((int) $mailandlink->id, $ids);
+        $this->assertNotContains((int) $nameandnumber->id, $ids);
+    }
+
     public function test_summary_replaces_description_in_prompt(): void {
         global $DB;
         $course = $this->plugingenerator->create_candidate_course(['summary' => 'Long original description']);

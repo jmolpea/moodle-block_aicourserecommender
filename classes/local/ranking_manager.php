@@ -722,7 +722,8 @@ class ranking_manager {
 
     /**
      * Local pre-filter for large catalogues: keeps the courses whose name, tags, summary and category share the most
-     * words with the learner answers and profile.
+     * words with the learner answers and profile. The markers that replace personal identifiers in those texts are
+     * not words of the learner and do not count.
      *
      * @param int[] $courseids Candidate ids.
      * @param array $answers Answers list.
@@ -733,7 +734,7 @@ class ranking_manager {
     public function prefilter(array $courseids, array $answers, array $profile, int $max): array {
         global $DB;
         $learnertext = implode(' ', array_column($answers, 'answer')) . ' ' . implode(' ', $profile);
-        $words = self::tokenize($learnertext);
+        $words = self::tokenize(profile_collector::strip_placeholders($learnertext));
         if (!$words) {
             return array_slice($courseids, 0, $max);
         }
