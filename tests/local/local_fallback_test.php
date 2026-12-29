@@ -296,6 +296,44 @@ final class local_fallback_test extends \advanced_testcase {
     }
 
     /**
+     * While nothing changes, the stored list is shown as it is: the texts of the catalogue are not read and the list
+     * is not written again on every page load. Any change in what it depends on makes it again.
+     */
+    public function test_the_stored_list_is_not_made_again_while_nothing_changes(): void {
+        global $DB;
+        $clock = $this->mock_clock_with_frozen(usergetmidnight(time()) + 12 * HOURSECS);
+        set_config('localfallback', 1, self::COMPONENT);
+        $this->reach_the_daily_limit();
+        $manager = new ranking_manager();
+        $userid = (int) $this->user->id;
+        $expected = [(int) $this->courses['both']->id, (int) $this->courses['one']->id];
+        $this->assertSame($expected, $this->ids($manager->get_recommendations($userid)));
+        $first = ranking_manager::get_stored($userid);
+        $this->assertEquals($clock->time(), $first->timemodified);
+
+        $clock->bump(MINSECS);
+        $result = $manager->get_recommendations($userid);
+        $this->assertSame($expected, $this->ids($result));
+        $this->assertSame(ranking_manager::SOURCE_LOCAL, $result['source']);
+        $this->assertSame(get_string('localnotice_limit', self::COMPONENT), $result['notice']);
+        $this->assertEquals($first, ranking_manager::get_stored($userid), 'The stored list was not written again.');
+
+        // A new course the learner can get: the list is made again.
+        $clock->bump(MINSECS);
+        $new = $this->plugingenerator->create_candidate_course(['fullname' => 'Leadership of a hospital team']);
+        $this->assertSame((int) $new->id, $this->ids($manager->get_recommendations($userid))[0]);
+        $second = ranking_manager::get_stored($userid);
+        $this->assertEquals($clock->time(), $second->timemodified);
+        $this->assertNotSame($first->hash, $second->hash);
+
+        // So does a change in the text of a course.
+        $clock->bump(MINSECS);
+        $DB->set_field('course', 'fullname', 'Welding', ['id' => $new->id]);
+        $this->assertNotContains((int) $new->id, $this->ids($manager->get_recommendations($userid)));
+        $this->assertEquals($clock->time(), ranking_manager::get_stored($userid)->timemodified);
+    }
+
+    /**
      * The courses of the list can be paged and rated like any recommendation, and the list is cut to "Courses in the
      * ranking".
      */

@@ -267,6 +267,9 @@ class ranking_manager {
      * The list is stored like a ranking so that it can be paged, rated and used to enrol, marked with its source
      * and already expired: the next request asks the AI again. Learning paths are not included.
      *
+     * While nothing it depends on changes, the stored list is returned as it is: reading the texts of every
+     * candidate course on each page load would cost more than the list is worth.
+     *
      * @param int $userid User id.
      * @param array $inputs Output of {@see build_inputs()}.
      * @param \stdClass|null $stored Stored list made without AI that is replaced, if any.
@@ -275,6 +278,10 @@ class ranking_manager {
     protected function store_local(int $userid, array $inputs, ?\stdClass $stored): ?\stdClass {
         global $DB;
         $courseids = array_values(array_diff($inputs['candidateids'], $inputs['excludedcourses']));
+        $fingerprint = self::local_fingerprint($inputs, $courseids);
+        if (self::is_local($stored) && $stored->hash === $fingerprint) {
+            return $stored;
+        }
         // The answers come without personal identifiers; the markers left in their place are not words of the learner.
         $answers = array_map(
             [profile_collector::class, 'strip_placeholders'],
@@ -296,7 +303,7 @@ class ranking_manager {
         $now = \core\di::get(\core\clock::class)->time();
         $record = $stored ?: (object) ['userid' => $userid];
         $record->source = self::SOURCE_LOCAL;
-        $record->hash = $inputs['hash'];
+        $record->hash = $fingerprint;
         $record->userhash = $inputs['userhash'];
         $record->lang = $inputs['lang'];
         $record->courses = json_encode($items, JSON_UNESCAPED_UNICODE);
@@ -312,6 +319,23 @@ class ranking_manager {
             $record->id = $DB->insert_record(self::TABLE, $record);
         }
         return $record;
+    }
+
+    /**
+     * Fingerprint of what a list made without AI depends on, without reading the texts of the courses again.
+     *
+     * It covers the answers, the language, the courses the learner can get, the ones they rated as not useful, the
+     * size of the list and the data of the courses that would be sent to the AI. In a catalogue with more candidate
+     * courses than "Maximum courses per request", a change in the text of one of the others is only seen when
+     * something else changes too; the list lasts until the AI answers again.
+     *
+     * @param array $inputs Output of {@see build_inputs()}.
+     * @param int[] $courseids Courses compared with the answers.
+     * @return string
+     */
+    protected static function local_fingerprint(array $inputs, array $courseids): string {
+        sort($courseids);
+        return sha1(json_encode([$inputs['hash'], $courseids, config::get_int('maxranked')]));
     }
 
     /**
