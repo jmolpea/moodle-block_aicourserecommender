@@ -31,8 +31,10 @@ final class keyword_ranker_test extends \advanced_testcase {
      * Words are compared without case, accents or a final "s"; short and very common words do not count.
      */
     public function test_words(): void {
-        $words = keyword_ranker::get_words('<p>Quiero la GESTIÓN de equipos, y más gestiones con SQL en el curso.</p>');
+        $words = keyword_ranker::get_words('<p>Quiero la GESTIÓN de equipos, y más gestion con SQL en el curso.</p>');
         $this->assertSame(['gestion' => 'GESTIÓN', 'equipo' => 'equipos', 'sql' => 'SQL'], $words);
+        // Only a final "s" is ignored: other plurals and endings are different words.
+        $this->assertSame(['gestione'], array_keys(keyword_ranker::get_words('gestiones')));
         $this->assertSame(
             array_keys(keyword_ranker::get_words('gestión equipo')),
             array_keys(keyword_ranker::get_words('Gestion EQUIPOS'))

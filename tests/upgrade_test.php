@@ -44,33 +44,61 @@ final class upgrade_test extends \advanced_testcase {
         $dbman = $DB->get_manager();
         $table = new \xmldb_table(ranking_manager::TABLE);
         $field = new \xmldb_field('source');
+        $version = \core_plugin_manager::instance()->get_plugin_info($component)->versiondisk;
+        // A run that was stopped half way may have left the test database without the column: start from install.xml.
+        $this->restore_source_field();
         $new = $DB->get_columns(ranking_manager::TABLE, false)['source'];
 
-        // A site on the previous version: no such column, and a learner with a stored ranking.
-        $dbman->drop_field($table, $field);
-        $this->assertFalse($dbman->field_exists($table, $field));
-        $user = $this->getDataGenerator()->create_user();
-        $DB->insert_record(ranking_manager::TABLE, ['userid' => $user->id, 'hash' => sha1('a'), 'userhash' => sha1('b'),
-            'lang' => 'en', 'courses' => '[{"id":5,"score":80,"reason":"R"}]', 'paths' => '[]', 'candidates' => '{}',
-            'pathcandidates' => '{}', 'timecreated' => 1, 'timemodified' => 1, 'timeexpires' => 2]);
-        set_config('version', 2026122800, $component);
+        try {
+            // A site on the previous version: no such column, and a learner with a stored ranking.
+            $dbman->drop_field($table, $field);
+            $this->assertFalse($dbman->field_exists($table, $field));
+            $user = $this->getDataGenerator()->create_user();
+            $DB->insert_record(ranking_manager::TABLE, ['userid' => $user->id, 'hash' => sha1('a'),
+                'userhash' => sha1('b'), 'lang' => 'en', 'courses' => '[{"id":5,"score":80,"reason":"R"}]',
+                'paths' => '[]', 'candidates' => '{}', 'pathcandidates' => '{}', 'timecreated' => 1,
+                'timemodified' => 1, 'timeexpires' => 2]);
+            set_config('version', 2026122800, $component);
 
-        $this->assertTrue(xmldb_block_aicourserecommender_upgrade(2026122800));
+            $this->assertTrue(xmldb_block_aicourserecommender_upgrade(2026122800));
 
-        $this->assertTrue($dbman->field_exists($table, $field));
-        $stored = ranking_manager::get_stored((int) $user->id);
-        $this->assertSame(ranking_manager::SOURCE_AI, $stored->source);
-        $this->assertFalse(ranking_manager::is_local($stored));
-        $this->assertSame('[{"id":5,"score":80,"reason":"R"}]', $stored->courses);
-        $this->assertEquals(2026122900, get_config($component, 'version'));
-        $upgraded = $DB->get_columns(ranking_manager::TABLE, false)['source'];
-        foreach (['meta_type', 'max_length', 'not_null', 'has_default', 'default_value'] as $property) {
-            $this->assertSame($new->$property, $upgraded->$property, $property);
+            $this->assertTrue($dbman->field_exists($table, $field));
+            $stored = ranking_manager::get_stored((int) $user->id);
+            $this->assertSame(ranking_manager::SOURCE_AI, $stored->source);
+            $this->assertFalse(ranking_manager::is_local($stored));
+            $this->assertSame('[{"id":5,"score":80,"reason":"R"}]', $stored->courses);
+            $this->assertEquals(2026122900, get_config($component, 'version'));
+            $upgraded = $DB->get_columns(ranking_manager::TABLE, false)['source'];
+            foreach (['meta_type', 'max_length', 'not_null', 'has_default', 'default_value'] as $property) {
+                $this->assertSame($new->$property, $upgraded->$property, $property);
+            }
+            $this->assertSame('ai', $upgraded->default_value);
+
+            // Running it again changes nothing.
+            $this->assertTrue(xmldb_block_aicourserecommender_upgrade(2026122900));
+            $this->assertSame(
+                ranking_manager::SOURCE_AI,
+                $DB->get_field(ranking_manager::TABLE, 'source', ['userid' => $user->id])
+            );
+        } finally {
+            // Whatever happens, the other tests get the structure and the version of a new installation.
+            $this->restore_source_field();
+            set_config('version', $version, $component);
         }
-        $this->assertSame('ai', $upgraded->default_value);
+    }
 
-        // Running it again changes nothing.
-        $this->assertTrue(xmldb_block_aicourserecommender_upgrade(2026122900));
-        $this->assertSame(ranking_manager::SOURCE_AI, $DB->get_field(ranking_manager::TABLE, 'source', ['userid' => $user->id]));
+    /**
+     * Adds the column back with the definition of install.xml when the table does not have it.
+     */
+    protected function restore_source_field(): void {
+        global $CFG, $DB;
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table(ranking_manager::TABLE);
+        if ($dbman->field_exists($table, new \xmldb_field('source'))) {
+            return;
+        }
+        $file = new \xmldb_file($CFG->dirroot . '/blocks/aicourserecommender/db/install.xml');
+        $file->loadXMLStructure();
+        $dbman->add_field($table, $file->getStructure()->getTable(ranking_manager::TABLE)->getField('source'));
     }
 }
