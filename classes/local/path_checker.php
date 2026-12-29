@@ -82,7 +82,7 @@ class path_checker {
             return $result;
         }
         [$insql, $params] = $DB->get_in_or_equal($pathids, SQL_PARAMS_NAMED);
-        $sql = "SELECT pc.id AS rowid, pc.pathid, pc.courseid, c.id, c.fullname, c.visible, c.enddate, c.category
+        $sql = "SELECT pc.id AS pcid, pc.pathid, pc.courseid, c.id, c.fullname, c.visible, c.enddate, c.category
                   FROM {" . path_manager::COURSES_TABLE . "} pc
              LEFT JOIN {course} c ON c.id = pc.courseid
                  WHERE pc.pathid $insql
