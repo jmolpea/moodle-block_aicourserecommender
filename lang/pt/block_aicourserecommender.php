@@ -222,6 +222,7 @@ $string['pathcheck_nomethod'] = '«{$a}» não tem aberto nenhum método de insc
 $string['pathcheck_othermethod'] = '«{$a}» não tem autoinscrição aberta: «Inscrever-me em todo o percurso» salta-o e o utilizador tem de abrir o curso.';
 $string['pathcheck_summary'] = 'Cursos em que os utilizadores não se podem inscrever a partir deste percurso: {$a}';
 $string['pathcheck_warning'] = 'O percurso «{$a}» está visível para os utilizadores e tem cursos em que não se podem inscrever a partir dele:';
+$string['pathcheck_warningempty'] = 'O percurso «{$a}» não tem cursos.';
 $string['pathcheck_warninghidden'] = 'O percurso «{$a}» está oculto. Antes de o mostrar, verifique estes cursos, em que os utilizadores não se poderão inscrever a partir dele:';
 $string['pathcoursecount'] = '{$a} cursos';
 $string['pathcoursecountone'] = '1 curso';

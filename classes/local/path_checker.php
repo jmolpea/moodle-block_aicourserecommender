@@ -138,6 +138,30 @@ class path_checker {
     }
 
     /**
+     * Problems that are about a course of the path. A path without courses is a problem too, but not a course.
+     *
+     * @param array[] $problems Problems of a path, from {@see check_paths()}.
+     * @return array[]
+     */
+    protected static function get_course_problems_of(array $problems): array {
+        return array_values(array_filter(
+            $problems,
+            static fn(array $problem): bool => $problem['problem'] !== self::NOCOURSES
+        ));
+    }
+
+    /**
+     * Heading of the problems of a path in the list of paths: how many of its courses have one.
+     *
+     * @param array[] $problems Problems of the path, from {@see check_paths()}.
+     * @return string Empty when no problem is about a course (no problems, or a path without courses).
+     */
+    public static function get_summary(array $problems): string {
+        $count = count(self::get_course_problems_of($problems));
+        return $count ? get_string('pathcheck_summary', 'block_aicourserecommender', $count) : '';
+    }
+
+    /**
      * Warning for the editor of a path with problems, as HTML: one sentence and the list of courses.
      *
      * @param \stdClass $path Path record.
@@ -147,6 +171,13 @@ class path_checker {
     public static function get_warning(\stdClass $path, array $problems): string {
         if (!$problems) {
             return '';
+        }
+        if (!self::get_course_problems_of($problems)) {
+            // A path without courses: there is no list of courses to give.
+            return \html_writer::tag(
+                'p',
+                get_string('pathcheck_warningempty', 'block_aicourserecommender', path_manager::format_name($path))
+            );
         }
         $key = empty($path->visible) ? 'pathcheck_warninghidden' : 'pathcheck_warning';
         $items = array_map(static fn(array $problem): string => \html_writer::tag('li', $problem['text']), $problems);

@@ -195,8 +195,47 @@ final class path_checker_test extends \advanced_testcase {
         $warning = path_checker::get_warning($bad, $all[(int) $bad->id]);
         $this->assertStringContainsString(get_string('pathcheck_warning', self::COMPONENT, 'Bad path'), $warning);
         $this->assertStringContainsString('<li>' . $text . '</li>', $warning);
-        $hiddenwarning = path_checker::get_warning($empty, $all[(int) $empty->id]);
-        $this->assertStringContainsString(get_string('pathcheck_warninghidden', self::COMPONENT, 'Empty path'), $hiddenwarning);
-        $this->assertStringContainsString(get_string('pathcheck_nocourses', self::COMPONENT), $hiddenwarning);
+        $hide = (object) (['visible' => 0] + (array) $bad);
+        $this->assertStringContainsString(
+            get_string('pathcheck_warninghidden', self::COMPONENT, 'Bad path'),
+            path_checker::get_warning($hide, $all[(int) $bad->id])
+        );
+    }
+
+    /**
+     * A path without courses is reported, but it is not counted as a course in which learners cannot enrol.
+     */
+    public function test_a_path_without_courses_is_not_counted_as_a_course(): void {
+        global $PAGE;
+        $hidden = $this->plugingenerator->create_candidate_course(['visible' => 0]);
+        $bad = $this->plugingenerator->create_path(['name' => 'Bad path', 'courses' => [$hidden->id]]);
+        $empty = $this->plugingenerator->create_path(['name' => 'Empty path', 'courses' => []]);
+        $all = path_checker::check_paths([(int) $bad->id, (int) $empty->id]);
+        $problems = $all[(int) $empty->id];
+        $this->assertSame([path_checker::NOCOURSES], array_column($problems, 'problem'));
+
+        // In the list of paths: the count is only shown for courses.
+        $this->assertSame(get_string('pathcheck_summary', self::COMPONENT, 1), path_checker::get_summary($all[(int) $bad->id]));
+        $this->assertSame('', path_checker::get_summary($problems));
+        $this->assertSame('', path_checker::get_summary([]));
+        $PAGE->set_url('/blocks/aicourserecommender/managepaths.php');
+        $PAGE->set_context(\context_system::instance());
+        $html = $PAGE->get_renderer('core')->render_from_template('block_aicourserecommender/managepaths', [
+            'haspaths' => true,
+            'paths' => [['id' => $empty->id, 'name' => 'Empty path', 'visible' => true, 'coursecount' => 0,
+                'hasproblems' => true, 'problemsummary' => path_checker::get_summary($problems),
+                'problems' => array_column($problems, 'text')]],
+        ]);
+        $this->assertStringContainsString('<li>' . get_string('pathcheck_nocourses', self::COMPONENT) . '</li>', $html);
+        $this->assertStringNotContainsString('<strong>', $html);
+        $this->assertStringNotContainsString(
+            strstr(get_string('pathcheck_summary', self::COMPONENT, 1), ':', true),
+            $html
+        );
+
+        // In the notice after saving or showing the path: one sentence, without "courses in which...".
+        $warning = path_checker::get_warning($empty, $problems);
+        $this->assertSame('<p>' . get_string('pathcheck_warningempty', self::COMPONENT, 'Empty path') . '</p>', $warning);
+        $this->assertStringNotContainsString('<li>', $warning);
     }
 }

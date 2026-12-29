@@ -222,6 +222,7 @@ $string['pathcheck_nomethod'] = '«{$a}» no tiene abierto ningún método de ma
 $string['pathcheck_othermethod'] = '«{$a}» no tiene automatriculación abierta: «Matricularme en toda la ruta» lo salta y el usuario tiene que abrir el curso.';
 $string['pathcheck_summary'] = 'Cursos en los que los usuarios no pueden matricularse desde esta ruta: {$a}';
 $string['pathcheck_warning'] = 'La ruta «{$a}» está visible para los usuarios y tiene cursos en los que no pueden matricularse desde ella:';
+$string['pathcheck_warningempty'] = 'La ruta «{$a}» no tiene cursos.';
 $string['pathcheck_warninghidden'] = 'La ruta «{$a}» está oculta. Antes de mostrarla, revisa estos cursos, en los que los usuarios no podrán matricularse desde ella:';
 $string['pathcoursecount'] = '{$a} cursos';
 $string['pathcoursecountone'] = '1 curso';

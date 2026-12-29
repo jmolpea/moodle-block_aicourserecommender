@@ -222,6 +222,7 @@ $string['pathcheck_nomethod'] = '"{$a}" has no open enrolment method among those
 $string['pathcheck_othermethod'] = '"{$a}" has no open self enrolment: "Enrol me in the whole path" skips it and the learner has to open the course.';
 $string['pathcheck_summary'] = 'Courses in which learners cannot enrol from this path: {$a}';
 $string['pathcheck_warning'] = 'The path "{$a}" is visible to learners and has courses in which they cannot enrol from it:';
+$string['pathcheck_warningempty'] = 'The path "{$a}" has no courses.';
 $string['pathcheck_warninghidden'] = 'The path "{$a}" is hidden. Before showing it, check these courses, in which learners will not be able to enrol from it:';
 $string['pathcoursecount'] = '{$a} courses';
 $string['pathcoursecountone'] = '1 course';

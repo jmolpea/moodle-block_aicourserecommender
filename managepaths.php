@@ -110,7 +110,7 @@ foreach ($paths as $index => $path) {
         'visible' => (bool) $path->visible,
         'coursecount' => count($courses[$path->id] ?? []),
         'hasproblems' => !empty($problems[$path->id]),
-        'problemsummary' => get_string('pathcheck_summary', $component, count($problems[$path->id] ?? [])),
+        'problemsummary' => path_checker::get_summary($problems[$path->id] ?? []),
         'problems' => array_column($problems[$path->id] ?? [], 'text'),
         'viewurl' => (new moodle_url('/blocks/aicourserecommender/path.php', ['id' => $path->id]))->out(false),
         'editurl' => (new moodle_url('/blocks/aicourserecommender/editpath.php', ['id' => $path->id]))->out(false),

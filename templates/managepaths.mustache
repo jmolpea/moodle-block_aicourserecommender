@@ -21,7 +21,7 @@
 
     Context variables required for this template:
     * paths - Paths with urls and the label of each action, which names the path. With the optional check of
-      courses switched on: hasproblems, problemsummary and problems (HTML safe texts, one per course)
+      courses switched on: hasproblems, problemsummary (empty for a path without courses) and problems (HTML safe texts)
     * haspaths - Whether there are paths
     * addurl, reporturl, canreport, settingsurl, cansettings, manualurl
 
@@ -73,7 +73,7 @@
                     {{coursecount}}
                     {{#hasproblems}}
                     <div class="aicr-pathcheck small">
-                        <strong>{{problemsummary}}</strong>
+                        {{#problemsummary}}<strong>{{problemsummary}}</strong>{{/problemsummary}}
                         <ul>
                             {{#problems}}<li>{{{.}}}</li>{{/problems}}
                         </ul>
